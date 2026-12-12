@@ -240,6 +240,15 @@
     return best;
   }
 
+  // a picture or video just found its real size: in the grid the rows above the menu depend on it
+  let relayoutQueued = false;
+  function fitted(el, it) {
+    if (mode !== 'grid') return place(el, it);
+    if (relayoutQueued) return;
+    relayoutQueued = true;
+    requestAnimationFrame(() => { relayoutQueued = false; layout(); });
+  }
+
   function place(el, it) {
     if (mode === 'grid') {
       if (it._gx == null) return;
@@ -279,8 +288,16 @@
       const k = Math.max(0, vis.indexOf(it)), r = Math.floor(k / cols);
       it._gx = left0 + (k % cols) * pitchX;
       it._gy = r < upper ? upperBottomY - (upper - 1 - r) * pitchY : lowerY0 + (r - upper) * pitchY;
-      place(els.get(it.id), it);
     });
+    // the row just above the menu hangs from it: its tallest card ends as far above the menu as the row below starts
+    // under it (instead of leaving room for the tallest card possible)
+    if (upper > 0) {
+      const lastUpper = vis.slice((upper - 1) * cols, upper * cols);
+      const tallest = Math.max(1, ...lastUpper.map(it => els.get(it.id)?.offsetHeight || 0));
+      const shift = CARDMAX - Math.min(CARDMAX, tallest);
+      vis.slice(0, upper * cols).forEach(it => { it._gy += shift; });
+    }
+    sorted.forEach(it => place(els.get(it.id), it));
     stage.style.height = Math.max(innerHeight, (rows > upper ? lowerY0 + (rows - upper - 1) * pitchY + CARDMAX : 0) + BOT) + 'px';
   }
 
@@ -328,7 +345,7 @@
       url = it.src || URL.createObjectURL(it.blob);
       v.src = url;
       if (it.ar) v.style.aspectRatio = it.ar;
-      v.onloadedmetadata = () => { if (!it.ar && v.videoHeight) { it.ar = +(v.videoWidth / v.videoHeight).toFixed(4); v.style.aspectRatio = it.ar; save(it); } place(el, it); };
+      v.onloadedmetadata = () => { if (!it.ar && v.videoHeight) { it.ar = +(v.videoWidth / v.videoHeight).toFixed(4); v.style.aspectRatio = it.ar; save(it); } fitted(el, it); };
       const snd = Object.assign(document.createElement('button'), { className: 'snd', textContent: 'sound', title: 'sound on / off' });
       snd.addEventListener('click', e => {
         e.stopPropagation();
@@ -345,7 +362,7 @@
       url = it.src || URL.createObjectURL(it.blob);
       img.src = url;
       if (it.ar) img.style.aspectRatio = it.ar;
-      img.onload = () => { if (!it.ar && img.naturalHeight) { it.ar = +(img.naturalWidth / img.naturalHeight).toFixed(4); save(it); } place(el, it); };
+      img.onload = () => { if (!it.ar && img.naturalHeight) { it.ar = +(img.naturalWidth / img.naturalHeight).toFixed(4); save(it); } fitted(el, it); };
       inp = Object.assign(document.createElement('input'), { className: 't', placeholder: it.name || 'untitled', maxLength: 60, value: it.title || '' });
       el.append(x, tg, img, inp);
       inp.addEventListener('input', () => { it.title = inp.value; save(it); });
