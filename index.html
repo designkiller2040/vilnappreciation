@@ -46,7 +46,7 @@
   .card .tg{left:0}
   /* resize: drag the little corner (freedom view) */
   html[data-mode="free"] .card{width:var(--w,90px)}
-  html[data-mode="free"] .card img{max-height:calc(var(--w,90px) * 1.4445)}
+  html[data-mode="free"] .card img,html[data-mode="free"] .card video,html[data-mode="free"] .card .media{max-height:calc(var(--w,90px) * 1.4445)}
   html[data-mode="free"] .card .note{width:100%;height:var(--h,auto);max-height:var(--h,120px)}
   .card .rs{display:none;position:absolute;right:-5px;bottom:-5px;width:14px;height:14px;padding:0;border:0;background:none;cursor:nwse-resize;opacity:0;transition:opacity .2s;touch-action:none}
   .card .rs::after{content:"";position:absolute;right:4px;bottom:4px;width:6px;height:6px;border-right:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink)}
@@ -329,14 +329,15 @@
     }
     el._url = url;
 
-    // resize: drag the corner. Pictures keep their shape; a note box takes any width and height (the words re-wrap)
+    // resize: drag the corner. Works for any kind of card: a note box takes any width and height (the words re-wrap);
+    // everything else (picture, video, or any visual marked .media) keeps its shape
     const rs = Object.assign(document.createElement('button'), { className: 'rs', title: 'drag to resize', ariaLabel: 'resize' });
     el.append(rs);
     rs.addEventListener('click', e => e.stopPropagation());
     rs.addEventListener('pointerdown', e => {
       if (mode !== 'free') return;
       e.preventDefault(); e.stopPropagation();
-      const box = it.kind === 'note' ? el.querySelector('.note') : el.querySelector('img');
+      const box = el.querySelector('.note, .media, img, video') || el;
       const w0 = el.offsetWidth, h0 = Math.max(1, box.offsetHeight);
       it.z = ++zTop; el.style.zIndex = it.z;
       el.classList.add('resizing'); rs.setPointerCapture(e.pointerId);
