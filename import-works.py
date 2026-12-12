@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn a file saved with the site's "export" button into works.js (+ pictures in images/).
+"""Turn a file saved with the site's "export" button into works.js (+ pictures and videos in images/).
 
 usage: python3 import-works.py path/to/vilna-works.json
 
@@ -16,12 +16,15 @@ keep = ("id", "kind", "tag", "name", "title", "text", "src", "x", "y", "z", "t",
 out = []
 for it in items:
     du = it.pop("dataUrl", None)
-    if du:  # a picture that only lived in the browser: save it as a file next to the others
-        m = re.match(r"data:image/(\w+)[^,]*;base64,(.*)", du, re.S)
-        ext = {"jpeg": "jpg", "svg+xml": "svg"}.get(m.group(1), m.group(1))
+    if du:  # a picture or video that only lived in the browser: save it as a file next to the others
+        m = re.match(r"data:(?:image|video)/([\w.+-]+)[^,]*;base64,(.*)", du, re.S)
+        ext = {"jpeg": "jpg", "svg+xml": "svg", "quicktime": "mov", "x-matroska": "mkv", "x-m4v": "m4v"}.get(m.group(1), m.group(1))
         slug = re.sub(r"[^a-z0-9]+", "-", (it.get("name") or "picture").lower()).strip("-") or "picture"
         name = f"{slug}-{it['id'][:6]}.{ext}"
-        (here / "images" / name).write_bytes(base64.b64decode(m.group(2)))
+        data_ = base64.b64decode(m.group(2))
+        if len(data_) > 90_000_000:
+            print(f"warning: {name} is {len(data_) // 1_000_000} MB; GitHub refuses files over 100 MB", file=sys.stderr)
+        (here / "images" / name).write_bytes(data_)
         it["src"] = "images/" + name
     if it.get("kind") != "note" and not it.get("src"):
         continue
