@@ -37,7 +37,11 @@
   .booting .card{transition:none !important;animation:none !important}
   @keyframes pop{from{opacity:0}}
   .card.dragging{transition:opacity .3s,filter .3s;cursor:grabbing;z-index:99990 !important}
-  .card img{display:block;width:100%;height:auto;max-height:130px;object-fit:cover;pointer-events:none}
+  .card img,.card video{display:block;width:100%;height:auto;max-height:130px;object-fit:cover;pointer-events:none}
+  .card video{background:#000}
+  /* videos: play silently on a loop; the little button turns the sound on */
+  .card .snd{position:absolute;left:0;bottom:24px;border:0;cursor:pointer;background:var(--bg);color:var(--ink);font:inherit;font-size:9px;line-height:1;padding:3px 5px;opacity:0;transition:opacity .2s}
+  .card:hover .snd,.card:focus-within .snd,.card.sel .snd,.card .snd.on{opacity:1}
   .card .t{display:block;width:100%;margin-top:4px;padding:2px 0;border:0;border-bottom:1px solid transparent;outline:0;background:transparent;font:inherit;font-size:11px;color:var(--ink);cursor:text;user-select:text}
   .card .t{text-overflow:ellipsis}
   .card .t::placeholder{color:#555;opacity:1}
@@ -104,6 +108,7 @@
     .card .x{font-size:15px;padding:5px 10px}
     .card .rs{width:28px;height:28px;right:-10px;bottom:-10px}
     .card .rs::after{right:9px;bottom:9px;width:8px;height:8px}
+    .card .snd{padding:8px 10px;font-size:11px;bottom:28px}
   }
 </style>
 </head>
@@ -118,8 +123,8 @@
   </div>
   <button id="freedom" title="line the pictures up in a grid">organize</button>
 </nav>
-<input id="file" type="file" accept="image/*" multiple hidden>
-<button id="add" aria-label="add pictures"><svg viewBox="0 0 18 18" fill="none" stroke="#e2e2e2" stroke-width="1.6"><path d="M9 1v16M1 9h16"/></svg></button>
+<input id="file" type="file" accept="image/*,video/*" multiple hidden>
+<button id="add" aria-label="add pictures or videos"><svg viewBox="0 0 18 18" fill="none" stroke="#e2e2e2" stroke-width="1.6"><path d="M9 1v16M1 9h16"/></svg></button>
 <footer><img src="images/logo.svg" alt="logo" draggable="false"></footer>
 
 <div id="stage"></div>
@@ -316,6 +321,25 @@
       const box = Object.assign(document.createElement('div'), { className: 'note', textContent: it.text || '' });
       el.classList.add('is-note');
       el.append(x, tg, box);
+    } else if (it.kind === 'video') {
+      // a video: plays silently on a loop, like a moving picture; the sound button turns the sound on
+      const v = Object.assign(document.createElement('video'), { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'metadata' });
+      v.setAttribute('muted', ''); v.setAttribute('playsinline', '');   // iPhone only autoplays with these as attributes
+      url = it.src || URL.createObjectURL(it.blob);
+      v.src = url;
+      if (it.ar) v.style.aspectRatio = it.ar;
+      v.onloadedmetadata = () => { if (!it.ar && v.videoHeight) { it.ar = +(v.videoWidth / v.videoHeight).toFixed(4); v.style.aspectRatio = it.ar; save(it); } place(el, it); };
+      const snd = Object.assign(document.createElement('button'), { className: 'snd', textContent: 'sound', title: 'sound on / off' });
+      snd.addEventListener('click', e => {
+        e.stopPropagation();
+        v.muted = !v.muted; snd.classList.toggle('on', !v.muted); snd.textContent = v.muted ? 'sound' : 'mute';
+        if (!v.muted) v.play().catch(() => {});
+      });
+      inp = Object.assign(document.createElement('input'), { className: 't', placeholder: it.name || 'untitled', maxLength: 60, value: it.title || '' });
+      el.classList.add('is-video');
+      el.append(x, tg, v, snd, inp);
+      inp.addEventListener('input', () => { it.title = inp.value; save(it); });
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
     } else {
       const img = document.createElement('img'); img.alt = ''; img.draggable = false;
       url = it.src || URL.createObjectURL(it.blob);
@@ -530,11 +554,12 @@
   }
 
   async function addFiles(files, tag, pt) {
-    const imgs = [...files].filter(f => f.type.startsWith('image/'));
+    const imgs = [...files].filter(f => /^(image|video)\//.test(f.type));
     for (let i = 0; i < imgs.length; i++) {
-      const created = (await exifDate(imgs[i])) || imgs[i].lastModified || null;
-      const blob = await shrink(imgs[i]);
-      const it = { id: crypto.randomUUID(), tag, t: Date.now() + i, c: created, title: '', name: imgs[i].name.replace(/\.[^.]+$/, ''), blob, rot: 0, z: ++zTop, ...spot(items) };
+      const vid = imgs[i].type.startsWith('video/');
+      const created = (!vid && await exifDate(imgs[i])) || imgs[i].lastModified || null;
+      const blob = vid ? imgs[i] : await shrink(imgs[i]);   // videos are kept as they are
+      const it = { id: crypto.randomUUID(), ...(vid ? { kind: 'video' } : {}), tag, t: Date.now() + i, c: created, title: '', name: imgs[i].name.replace(/\.[^.]+$/, ''), blob, rot: 0, z: ++zTop, ...spot(items) };
       if (pt && i === 0) {
         const p = toStage(pt.x, pt.y);
         it.x = clamp((unspreadX(p.x - CW / 2) - PAD) / Math.max(1, innerWidth - 2 * PAD - CW));
