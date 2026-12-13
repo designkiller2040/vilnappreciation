@@ -12,7 +12,7 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 data = json.loads(Path(sys.argv[1]).read_text())
 items = data["items"] if isinstance(data, dict) else data
-keep = ("id", "kind", "tag", "name", "title", "text", "src", "x", "y", "z", "t", "c", "ar", "w", "h")
+keep = ("id", "kind", "tag", "name", "title", "text", "src", "x", "y", "z", "t", "c", "ar", "w", "h", "in")
 out = []
 for it in items:
     du = it.pop("dataUrl", None)
@@ -26,7 +26,7 @@ for it in items:
             print(f"warning: {name} is {len(data_) // 1_000_000} MB; GitHub refuses files over 100 MB", file=sys.stderr)
         (here / "images" / name).write_bytes(data_)
         it["src"] = "images/" + name
-    if it.get("kind") != "note" and not it.get("src"):
+    if it.get("kind") not in ("note", "folder") and not it.get("src"):
         continue
     out.append({k: it[k] for k in keep if it.get(k) not in (None, "")})
 
