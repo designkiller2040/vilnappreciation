@@ -96,6 +96,31 @@
   #add{display:none;position:fixed;right:16px;bottom:calc(14px + env(safe-area-inset-bottom));width:48px;height:48px;padding:0;border:1.5px solid #e2e2e2;border-radius:50%;background:none;cursor:pointer;z-index:100000;mix-blend-mode:difference;place-items:center}
   #add svg{width:18px;height:18px;display:block}
   .card.sel .tg,.card.sel .x{opacity:1}
+  /* ---------- group select: drag a box on empty space (touchpad / mouse), then move them together ---------- */
+  .card.picked{outline:1px solid var(--ink);outline-offset:4px}
+  #marquee{position:fixed;z-index:99995;display:none;border:1px solid var(--ink);background:rgba(128,128,128,.12);pointer-events:none}
+  body.marqueeing,body.marqueeing *{user-select:none !important;cursor:crosshair !important}
+  /* ---------- folders: hold cards over a picture for a moment and let go; the folder opens on click ---------- */
+  .card.droptarget{outline:2px solid var(--ink);outline-offset:6px}
+  .card .stack{position:relative}
+  .card .stack::before,.card .stack::after{content:"";position:absolute;inset:0;z-index:-1;border:1px solid #cfcfcf;background:var(--bg)}
+  .card .stack::before{transform:translate(4px,-4px)}
+  .card .stack::after{transform:translate(8px,-8px)}
+  .card .stack .note{width:100%;height:auto;max-height:inherit}
+  .card .stack .n{position:absolute;left:0;bottom:0;background:var(--bg);color:var(--ink);font-size:9px;line-height:1;padding:3px 5px}
+  #folder{position:fixed;inset:0;z-index:100002;display:none;overflow:auto;background:var(--bg);padding:56px max(24px,8vw) 80px;cursor:default}
+  #folder.open{display:block}
+  #folder header{display:flex;align-items:baseline;gap:18px;margin-bottom:36px}
+  #folder header input{flex:1;min-width:0;border:0;border-bottom:1px solid transparent;outline:0;background:none;padding:2px 0;font:inherit;font-size:18px;color:var(--ink)}
+  #folder header input:focus{border-bottom-color:var(--ink)}
+  #folder header input::placeholder{color:var(--muted);opacity:1}
+  #folder header button,#folder .kid button{border:0;background:none;padding:0;cursor:pointer;font:inherit;font-size:12px;color:var(--muted)}
+  #folder header button:hover,#folder .kid button:hover{color:var(--ink)}
+  #folder .kids{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:36px 28px;align-items:start}
+  #folder .kid img,#folder .kid video{display:block;width:100%;height:auto}
+  #folder .kid .note{width:100%;max-height:none;font-size:11px;background:var(--bg);border:1px solid #cfcfcf;padding:9px;white-space:pre-wrap;overflow-wrap:anywhere}
+  #folder .kid p{display:flex;justify-content:space-between;gap:10px;margin:6px 0 0;font-size:11px}
+  #folder .kid p span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   @media (max-width:900px), (hover:none){
     #add{display:grid}
     nav{grid-template-columns:1fr;justify-items:center;row-gap:8px}
@@ -128,6 +153,8 @@
 <footer><img src="images/logo.svg" alt="logo" draggable="false"></footer>
 
 <div id="stage"></div>
+<div id="marquee"></div>
+<div id="folder" role="dialog" aria-label="folder"><header><input maxlength="60" placeholder="folder" aria-label="folder name"><button class="unfold" title="put everything back on the canvas">unfold all</button><button class="close" title="close (esc)">close</button></header><div class="kids"></div></div>
 <div id="veil"></div>
 <div id="editor"><textarea spellcheck="true" placeholder=""></textarea><button class="ex" title="bigger / smaller" aria-label="bigger or smaller"><svg viewBox="0 0 18 18" fill="none" stroke="#3d3b3b" stroke-width="1.4"><path d="M1 5V1h4M13 1h4v4M17 13v4h-4M5 17H1v-4"/></svg></button></div>
 <div id="tools">
@@ -163,6 +190,10 @@
   if (pref('sort') === 'created') sortBy = 'created';
   document.documentElement.dataset.mode = mode;
   const els = new Map();
+  const inside = new Map();   // cards tucked inside a folder (it.in = the folder's id): not on the canvas
+  const folderView = document.getElementById('folder');
+  const everything = () => [...items, ...inside.values()];
+  const kidsOf = f => [...inside.values()].filter(k => k.in === f.id).sort((a, b) => (a.t || 0) - (b.t || 0));
 
   /* ---------- view (freedom view): two fingers slide it any direction; pinch zooms ---------- */
   let zs = 1, ztx = 0, zty = 0;
@@ -176,7 +207,7 @@
   function applyZoom() { stage.style.transform = zs === 1 && !ztx && !zty ? '' : `translate(${ztx}px,${zty}px) scale(${zs})`; }
   function resetZoom() { zs = 1; ztx = zty = 0; sp.s = 1; sp.ox = sp.oy = 0; applyZoom(); }
   addEventListener('wheel', e => {
-    if (mode !== 'free') return;              // the grid scrolls normally
+    if (mode !== 'free' || folderView.classList.contains('open')) return;   // the grid (and an open folder) scroll normally
     e.preventDefault();
     // two fingers moving = slide the view in any direction; pinch (or ⌘ + two fingers) = zoom
     if (!e.ctrlKey && !e.metaKey) {
@@ -306,9 +337,9 @@
     document.body.dataset.filter = filter || '';
     tabs.forEach(t => {
       t.classList.toggle('active', t.dataset.tag === filter);
-      t.querySelector('sup').textContent = items.filter(i => i.tag === t.dataset.tag).length;
+      t.querySelector('sup').textContent = everything().filter(i => i.kind !== 'folder' && i.tag === t.dataset.tag).length;
     });
-    document.getElementById('sort-created').hidden = !items.some(i => i.c);
+    document.getElementById('sort-created').hidden = !everything().some(i => i.c);
     document.getElementById('clear').classList.toggle('x', !!filter);
     layout();
     document.getElementById('sort-added').classList.toggle('on', mode === 'grid' && sortBy === 'added');
@@ -333,7 +364,19 @@
     const label = () => tg.textContent = it.tag === 'do' ? 'create' : 'appreciate';
     label();
     let url = null, inp = null;
-    if (it.kind === 'note') {
+    if (it.kind === 'folder') {
+      // a folder: the first thing inside on top of a little stack, and how many there are
+      const kids = kidsOf(it), cover = kids.find(k => k.kind !== 'note') || kids[0];
+      const stack = Object.assign(document.createElement('div'), { className: 'stack' });
+      if (cover) { const th = thumb(cover, false); url = th.url; stack.append(th.node); }
+      stack.append(Object.assign(document.createElement('span'), { className: 'n', textContent: kids.length }));
+      inp = Object.assign(document.createElement('input'), { className: 't', placeholder: 'folder', maxLength: 60, value: it.title || '' });
+      el.classList.add('is-folder');
+      x.title = 'unfold: put everything back on the canvas';
+      el.append(x, tg, stack, inp);
+      inp.addEventListener('input', () => { it.title = inp.value; save(it); });
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+    } else if (it.kind === 'note') {
       // a text note: a small box with the words inside
       const box = Object.assign(document.createElement('div'), { className: 'note', textContent: it.text || '' });
       el.classList.add('is-note');
@@ -406,29 +449,59 @@
       it.tag = it.tag === 'do' ? 'see' : 'do';
       el.dataset.tag = it.tag; label(); save(it); refresh();
     });
-    x.addEventListener('click', e => { e.stopPropagation(); removeCard(it); });
+    x.addEventListener('click', e => { e.stopPropagation(); if (it.kind === 'folder') unfold(it); else removeCard(it); });
 
     // move the card around
     el.addEventListener('pointerdown', e => {
       if (mode !== 'free' || e.target.closest('input,button')) return;
       e.preventDefault();
       el._moved = false;
-      const r = el.getBoundingClientRect();
-      const gx = (e.clientX - r.left) / zs, gy = (e.clientY - r.top) / zs;   // grab point, in unzoomed page pixels
-      it.z = ++zTop; el.style.zIndex = it.z;
-      el.classList.add('dragging'); el.setPointerCapture(e.pointerId);
-      const move = ev => {
-        const W = innerWidth, H = innerHeight, h = CARDH;
-        if (Math.abs(ev.clientX - e.clientX) + Math.abs(ev.clientY - e.clientY) > 6) el._moved = true;
-        const p = toStage(ev.clientX, ev.clientY);
-        it.x = clamp((unspreadX(p.x - gx) - PAD) / Math.max(1, W - 2 * PAD - CW));
-        it.y = clamp((unspreadY(p.y - gy) - TOP) / span(h));
-        place(el, it);
+      // shift / ⌘ / ctrl + click adds the card to the group (or takes it out); it doesn't move
+      if (e.shiftKey || e.metaKey || e.ctrlKey) { el._moved = true; setPicked(it, !picked.has(it)); return; }
+      // grabbing a card outside the group lets the group go; grabbing one in it moves the whole group
+      if (!picked.has(it)) clearPicked();
+      const group = picked.size > 1 ? [...picked] : [it];
+      const W = innerWidth, h = CARDH, cx0 = e.clientX, cy0 = e.clientY;
+      const start = group.map(g => {
+        const gel = els.get(g.id);
+        g.z = ++zTop; gel.style.zIndex = g.z;
+        gel.classList.add('dragging');
+        return { g, gel, left: parseFloat(gel.style.left) || 0, top: parseFloat(gel.style.top) || 0 };
+      });
+      el.setPointerCapture(e.pointerId);
+      // holding the dragged card(s) over a picture, video or folder for a moment arms it: letting go there makes a folder
+      let over = null, armed = false, armTimer = 0;
+      const dragged = new Set(start.map(s => s.gel));
+      const setOver = (t, ev) => {
+        if (t === over) return;
+        clearTimeout(armTimer);
+        if (over) over.classList.remove('droptarget');
+        over = t; armed = false;
+        if (t) armTimer = setTimeout(() => { armed = true; t.classList.add('droptarget'); }, 450);
       };
-      const up = () => {
-        el.classList.remove('dragging');
+      const findTarget = ev => {
+        if (!el._moved) return null;
+        const t = document.elementsFromPoint(ev.clientX, ev.clientY).find(n => n.classList?.contains('card') && !dragged.has(n));
+        const ti = t && items.find(i => els.get(i.id) === t);
+        return ti && ti.kind !== 'note' ? t : null;
+      };
+      const move = ev => {
+        if (Math.abs(ev.clientX - cx0) + Math.abs(ev.clientY - cy0) > 6) el._moved = true;
+        setOver(findTarget(ev));
+        const dx = (ev.clientX - cx0) / zs, dy = (ev.clientY - cy0) / zs;   // in unzoomed page pixels
+        start.forEach(({ g, gel, left, top }) => {
+          g.x = clamp((unspreadX(left + dx) - PAD) / Math.max(1, W - 2 * PAD - CW));
+          g.y = clamp((unspreadY(top + dy) - TOP) / span(h));
+          place(gel, g);
+        });
+      };
+      const up = ev => {
+        start.forEach(({ gel }) => gel.classList.remove('dragging'));
         el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
-        save(it);
+        const target = ev.type === 'pointerup' && armed && over ? items.find(i => els.get(i.id) === over) : null;
+        clearTimeout(armTimer); if (over) over.classList.remove('droptarget');
+        start.forEach(({ g }) => save(g));
+        if (target) fold(start.map(s => s.g), target);
       };
       el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     });
@@ -438,6 +511,7 @@
       if (el._moved) { el._moved = false; return; }
       const touch = matchMedia('(hover: none)').matches;
       // a note opens for writing on click (on touch: first tap shows its buttons, the next tap opens it)
+      if (it.kind === 'folder' && (!touch || el.classList.contains('sel'))) { el.classList.remove('sel'); openFolder(it); return; }
       if (it.kind === 'note' && (!touch || el.classList.contains('sel'))) {
         el.classList.remove('sel');
         const r = el.getBoundingClientRect();
@@ -457,7 +531,157 @@
     return el;
   }
 
+  /* ---------- folders ---------- */
+  // a small picture of a card, for a folder's cover and the open folder
+  function thumb(k, big) {
+    if (k.kind === 'note') return { node: Object.assign(document.createElement('div'), { className: 'note', textContent: k.text || '' }), url: null };
+    const url = k.src ? null : URL.createObjectURL(k.blob);
+    const node = k.kind === 'video'
+      ? Object.assign(document.createElement('video'), { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'metadata', controls: !!big })
+      : Object.assign(document.createElement('img'), { alt: '', draggable: false });
+    if (k.kind === 'video') { node.setAttribute('muted', ''); node.setAttribute('playsinline', ''); }
+    node.src = k.src || url;
+    if (k.ar) node.style.aspectRatio = k.ar;
+    return { node, url };
+  }
+  function redraw(it) {   // rebuild one card (a folder whose contents changed)
+    const old = els.get(it.id);
+    if (old) { old.remove(); if (old._url) URL.revokeObjectURL(old._url); els.delete(it.id); }
+    const el = makeCard(it); el.style.animation = 'none';
+  }
+  function tuck(k, f) {   // put a card inside folder f
+    const el = els.get(k.id);
+    if (el) { el.remove(); if (el._url && !k.src) URL.revokeObjectURL(el._url); els.delete(k.id); }
+    setPicked(k, false);
+    k.in = f.id; items = items.filter(i => i !== k); inside.set(k.id, k); save(k);
+  }
+  // drop cards onto a picture: the two become a folder (or, onto a folder, they go in it)
+  function fold(dropped, target) {
+    dropped = dropped.filter(d => d !== target);
+    if (!dropped.length) return;
+    let f = target;
+    if (target.kind !== 'folder') {
+      f = { id: crypto.randomUUID(), kind: 'folder', tag: target.tag, t: Date.now(), title: '', name: '', rot: 0, z: ++zTop, x: target.x, y: target.y };
+      if (target.w) f.w = target.w;
+      items.push(f); save(f);
+      tuck(target, f);
+    }
+    dropped.forEach(d => {
+      if (d.kind === 'folder') {   // a folder dropped on another: its contents move over
+        kidsOf(d).forEach(k => { k.in = f.id; save(k); });
+        const el = els.get(d.id); if (el) { el.remove(); els.delete(d.id); }
+        setPicked(d, false); items = items.filter(i => i !== d); remove(d.id);
+      } else tuck(d, f);
+    });
+    clearPicked();
+    redraw(f); refresh();
+  }
+  // take a card out of its folder; it lands next to the folder
+  function takeOut(k, quiet) {
+    const f = items.find(i => i.id === k.in);
+    delete k.in; inside.delete(k.id);
+    if (f) { k.x = clamp(f.x + rnd(0.03, 0.08)); k.y = clamp(f.y + rnd(-0.08, 0.08)); }
+    k.z = ++zTop;
+    items.push(k); save(k); makeCard(k);
+    if (quiet || !f) return;
+    const left = kidsOf(f);
+    if (left.length <= 1) { left.forEach(l => takeOut(l, true)); dropFolder(f); }
+    else redraw(f);
+  }
+  function dropFolder(f) {
+    const el = els.get(f.id); if (el) { el.remove(); if (el._url) URL.revokeObjectURL(el._url); els.delete(f.id); }
+    items = items.filter(i => i !== f); remove(f.id);
+  }
+  function unfold(f) {
+    kidsOf(f).forEach(k => takeOut(k, true));
+    dropFolder(f); closeFolder(); refresh();
+  }
+  let openF = null, viewUrls = [];
+  function openFolder(f) {
+    openF = f;
+    const name = folderView.querySelector('input');
+    name.value = f.title || '';
+    name.oninput = () => { f.title = name.value; save(f); const i = els.get(f.id)?.querySelector('.t'); if (i) i.value = f.title; };
+    folderView.querySelector('.unfold').onclick = () => unfold(f);
+    folderView.querySelector('.close').onclick = closeFolder;
+    const list = folderView.querySelector('.kids');
+    list.textContent = ''; viewUrls.forEach(u => URL.revokeObjectURL(u)); viewUrls = [];
+    kidsOf(f).forEach(k => {
+      const box = Object.assign(document.createElement('figure'), { className: 'kid' });
+      box.style.margin = 0;
+      const th = thumb(k, true); if (th.url) viewUrls.push(th.url);
+      const cap = document.createElement('p');
+      const out = Object.assign(document.createElement('button'), { textContent: 'take out', title: 'put it back on the canvas' });
+      out.onclick = () => { takeOut(k); refresh(); if (inside.size && kidsOf(f).length && items.includes(f)) openFolder(f); else closeFolder(); };
+      cap.append(Object.assign(document.createElement('span'), { textContent: k.title || k.name || '' }), out);
+      box.append(th.node, cap); list.append(box);
+    });
+    folderView.classList.add('open');
+  }
+  function closeFolder() {
+    if (!openF) return;
+    folderView.classList.remove('open'); openF = null;
+    folderView.querySelector('.kids').textContent = ''; viewUrls.forEach(u => URL.revokeObjectURL(u)); viewUrls = [];
+  }
+
+  /* ---------- group select ---------- */
+  const picked = new Set();
+  function setPicked(it, on) {
+    const el = els.get(it.id);
+    if (on) picked.add(it); else picked.delete(it);
+    if (el) el.classList.toggle('picked', on);
+  }
+  function clearPicked() { [...picked].forEach(it => setPicked(it, false)); }
+  // touchpad or mouse: press on empty space and drag = a box; every card it touches joins the group.
+  // (on phones a finger on empty space keeps doing what it did; two fingers still slide the view)
+  const marquee = document.getElementById('marquee');
+  let marqueeJustEnded = false;
+  addEventListener('pointerdown', e => {
+    if (mode !== 'free' || e.button !== 0 || e.pointerType === 'touch') return;
+    if (![document.documentElement, document.body, stage].includes(e.target) || isOpen()) return;
+    const x0 = e.clientX, y0 = e.clientY, add = e.shiftKey || e.metaKey || e.ctrlKey;
+    const before = new Set(picked);
+    let on = false;
+    const move = ev => {
+      if (!on) {
+        if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 5) return;
+        on = true; document.body.classList.add('marqueeing'); marquee.style.display = 'block';
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      }
+      getSelection().removeAllRanges();
+      const l = Math.min(x0, ev.clientX), t = Math.min(y0, ev.clientY), r = Math.max(x0, ev.clientX), b = Math.max(y0, ev.clientY);
+      Object.assign(marquee.style, { left: l + 'px', top: t + 'px', width: r - l + 'px', height: b - t + 'px' });
+      items.forEach(it => {
+        const el = els.get(it.id);
+        if (!el || (filter && it.tag !== filter)) return;
+        const c = el.getBoundingClientRect();
+        const hit = c.right > l && c.left < r && c.bottom > t && c.top < b;
+        setPicked(it, hit || (add && before.has(it)));
+      });
+    };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      if (!on) return;
+      document.body.classList.remove('marqueeing'); marquee.style.display = 'none';
+      marqueeJustEnded = true; setTimeout(() => marqueeJustEnded = false, 0);   // the click that ends a box doesn't start a note
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || isOpen()) return;
+    if (openF) closeFolder(); else if (picked.size) clearPicked();
+  });
+
+  // cards inside a folder leave the canvas list; a card whose folder is gone comes back out; a folder with nothing in it goes
+  function sortInside() {
+    const all = everything(), folders = new Set(all.filter(i => i.kind === 'folder').map(i => i.id));
+    inside.clear();
+    all.forEach(i => { if (i.in && !folders.has(i.in)) { delete i.in; save(i); } if (i.in) inside.set(i.id, i); });
+    items = all.filter(i => !i.in && (i.kind !== 'folder' || kidsOf(i).length || (remove(i.id), false)));
+  }
+
   function removeCard(it) {
+    setPicked(it, false);
     const el = els.get(it.id);
     if (!el) return;
     el.style.transition = 'opacity .2s, transform .2s';
@@ -516,10 +740,12 @@
   // clicking outside the box closes it; that same click doesn't start a new note
   let skipClick = false;
   document.addEventListener('pointerdown', e => {
-    skipClick = isOpen() || !!document.querySelector('.card.sel');
+    skipClick = isOpen() || !!document.querySelector('.card.sel') || (picked.size > 0 && !e.target.closest('.card'));
     if (isOpen() && !editor.contains(e.target)) closeEditor();
   }, true);
   document.addEventListener('click', e => {
+    if (marqueeJustEnded) return;
+    if (!e.target.closest('.card') && !e.shiftKey && !e.metaKey && !e.ctrlKey) clearPicked();   // a click on empty space lets the group go
     if (skipClick) return;
     if (![document.documentElement, document.body, stage].includes(e.target)) return;
     if (getSelection().toString()) return;
@@ -645,6 +871,7 @@
   const modeBtn = document.getElementById('freedom');
   function setMode(m) {
     mode = m; pref('mode', m); pref('sort', sortBy);
+    clearPicked();
     resetZoom();
     document.documentElement.dataset.mode = mode;
     modeBtn.textContent = mode === 'free' ? 'organize' : 'freedom';
@@ -676,23 +903,20 @@
     // works.js is the selection: published pictures that aren't in it go away, and a picture kept only
     // in this browser that has since been published (same file name) is swapped for the published one
     const ids = new Set(W.items.map(w => w.id)), names = new Set(W.items.map(w => w.name));
-    items.filter(i => (i.src && !ids.has(i.id)) || (i.blob && names.has(i.name))).forEach(i => {
-      const el = els.get(i.id); if (el) { el.remove(); els.delete(i.id); }
-      remove(i.id);
-    });
-    items = items.filter(i => els.has(i.id));
+    const gone = new Set(everything().filter(i => ((i.src || i.kind === 'folder') && !ids.has(i.id) && !(i.kind === 'folder' && !i.pub)) || (i.blob && names.has(i.name))));
+    gone.forEach(i => remove(i.id));
+    items = everything().filter(i => !gone.has(i)); inside.clear();
     W.items.forEach(w => {
       let it = items.find(i => i.id === w.id);
-      if (it) {
-        Object.assign(it, w);
-        const old = els.get(it.id); if (old) { old.remove(); els.delete(it.id); }
-      } else {
-        it = { rot: 0, title: '', ...w };
-        items.push(it);
-      }
+      if (it) { if (it.src) delete it.in; Object.assign(it, w); }   // published cards sit where works.js says, in or out of a folder
+      else { it = { rot: 0, title: '', ...w }; items.push(it); }
+      if (it.kind === 'folder') it.pub = 1;
       zTop = Math.max(zTop, it.z || 1);
-      save(it); makeCard(it);
+      save(it);
     });
+    els.forEach(el => el.remove()); els.clear(); clearPicked();
+    sortInside();
+    items.forEach(it => makeCard(it));
     pref('works', W.v);
     return true;
   }
@@ -701,7 +925,7 @@
   async function exportWorks() {
     const toUrl = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
     const out = [];
-    for (const it of items) {
+    for (const it of everything()) {
       const { blob, _gx, _gy, ...rest } = it;
       if (blob) rest.dataUrl = await toUrl(blob);
       out.push(rest);
@@ -729,6 +953,7 @@
       items.forEach(it => { it.y = clamp((yToTop(it.y, CARDH) - TOP) / span(CARDH)); save(it); });
       pref('ymap2', '1');
     }
+    sortInside();
     items.forEach(it => { zTop = Math.max(zTop, it.z || 1); makeCard(it); });
     if (!mergeWorks()) seed();
     if (pref('autoshuffle') === '1') shuffleAll(false);
