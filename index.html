@@ -6,6 +6,7 @@
 <title>I create // I appreciate</title>
 <style>
   :root{ --bg:#f1f1f1; --ink:#0f0f0f; --muted:#8d8d8d; }
+  html[data-bg="white"]{ --bg:#fff; }   /* the "white" switch in #tools; nav/footer/#tools still read: #e2e2e2 on #fff → #1d1d1d */
   *{box-sizing:border-box}
   html,body{margin:0;min-height:100%}
   html[data-mode="free"], html[data-mode="free"] body{overflow:hidden;height:100%}
@@ -53,6 +54,11 @@
   /* videos: play silently on a loop; the little button turns the sound on */
   .card .snd{position:absolute;left:0;bottom:24px;border:0;cursor:pointer;background:var(--bg);color:var(--ink);font:inherit;font-size:9px;line-height:1;padding:3px 5px;opacity:0;transition:opacity .2s}
   .card:hover .snd,.card:focus-within .snd,.card.sel .snd,.card .snd.on{opacity:1}
+  /* black and white: the b&w button (bottom right of a picture or video) turns it grey, and back to colour */
+  .card .bwb{position:absolute;right:0;bottom:24px;border:0;cursor:pointer;background:var(--bg);color:var(--ink);font:inherit;font-size:9px;line-height:1;padding:3px 5px;opacity:0;transition:opacity .2s}
+  .card:hover .bwb,.card:focus-within .bwb,.card.sel .bwb{opacity:1}
+  .card img,.card video{transition:filter .3s}
+  .card img.bw,.card video.bw{filter:grayscale(1)}
   .card .t{display:block;width:100%;margin-top:4px;padding:2px 0;border:0;border-bottom:1px solid transparent;outline:0;background:transparent;font:inherit;font-size:11px;color:var(--ink);cursor:text;user-select:text}
   .card .t{text-overflow:ellipsis}
   .card .t::placeholder{color:#555;opacity:1}
@@ -85,11 +91,7 @@
   #tools [hidden]{display:none}
   #shuffle-wrap{display:none;align-items:center;gap:8px}
   html[data-mode="free"] #shuffle-wrap{display:inline-flex}
-  #tools #shuffle-auto{position:relative;width:24px;height:13px;border:1px solid var(--muted);border-radius:13px;transition:border-color .2s,background .2s}
-  #shuffle-auto::after{content:"";position:absolute;top:2px;left:2px;width:7px;height:7px;border-radius:50%;background:var(--muted);transition:transform .2s,background .2s}
-  #tools #shuffle-auto:hover{border-color:var(--ink)}
-  #tools #shuffle-auto.on{border-color:var(--ink);background:var(--ink)}
-  #shuffle-auto.on::after{transform:translateX(11px);background:var(--bg)}
+  #tools #shuffle.ask{color:var(--ink)}
   #veil{position:fixed;inset:12px;z-index:99998;border:1px dashed var(--ink);pointer-events:none;opacity:0;transition:opacity .15s}
   body.filedrag #veil{opacity:1}
 
@@ -143,6 +145,7 @@
     .card .snd{padding:8px 10px;font-size:11px;bottom:28px}
   }
 </style>
+<script>try { if (localStorage.getItem('pref-bg') === 'white') document.documentElement.dataset.bg = 'white'; } catch {}   // before first paint, so no grey flash</script>
 </head>
 <body>
 
@@ -168,7 +171,8 @@
   <button id="sort-added" title="newest added first">date added</button>
   <button id="sort-created" title="by the date in the picture's metadata" hidden>date created</button>
   <button id="export" title="save all pictures and notes on this page as a file">export</button>
-  <span id="shuffle-wrap"><button id="shuffle" title="scatter everything again">shuffle</button><button id="shuffle-auto" role="switch" aria-checked="false" aria-label="shuffle on every reload" title="shuffle on every reload"></button></span>
+  <span id="shuffle-wrap"><button id="unshuffle" title="put every picture back where it was before the last shuffle" hidden>undo shuffle</button><button id="shuffle" title="scatter everything again (click twice)">shuffle</button></span>
+  <button id="bg-white" title="white background (click again for grey)">white</button>
 </div>
 
 <script>document.write('<script src="works.js?' + Date.now() + '"><\/script>');   // always the newest works, never a browser-cached copy</script>
@@ -508,7 +512,7 @@
       });
       inp = Object.assign(document.createElement('input'), { className: 't', placeholder: it.name || 'untitled', maxLength: 60, value: it.title || '' });
       el.classList.add('is-video');
-      el.append(x, tg, v, snd, inp);
+      el.append(x, tg, v, snd, bwButton(it, el, v), inp);
       inp.addEventListener('input', () => { it.title = inp.value; save(it); });
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
     } else {
@@ -518,7 +522,7 @@
       if (it.ar) img.style.aspectRatio = it.ar;
       img.onload = () => { if (!it.ar && img.naturalHeight) { it.ar = +(img.naturalWidth / img.naturalHeight).toFixed(4); save(it); } fitted(el, it); };
       inp = Object.assign(document.createElement('input'), { className: 't', placeholder: it.name || 'untitled', maxLength: 60, value: it.title || '' });
-      el.append(x, tg, img, inp);
+      el.append(x, tg, img, bwButton(it, el, img), inp);
       inp.addEventListener('input', () => { it.title = inp.value; save(it); });
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
     }
@@ -598,6 +602,7 @@
       };
       const move = ev => {
         if (Math.abs(ev.clientX - cx0) + Math.abs(ev.clientY - cy0) > 6) el._moved = true;
+        if (!el._moved) return;   // a click that wobbles a few pixels doesn't move the card
         setOver(findTarget(ev));
         const dx = (ev.clientX - cx0) / zs, dy = (ev.clientY - cy0) / zs;   // in unzoomed page pixels
         start.forEach(({ g, gel, left, top }) => {
@@ -643,6 +648,27 @@
     return el;
   }
 
+  /* ---------- black and white ---------- */
+  // the b&w button on a picture or video; with a group picked, it turns the whole group grey (or all back to colour)
+  function bwButton(it, el, media) {
+    const b = Object.assign(document.createElement('button'), { className: 'bwb', title: 'black and white / colour' });
+    el._bw = () => { media.classList.toggle('bw', !!it.bw); b.textContent = it.bw ? 'colour' : 'b&w'; };
+    el._bw();
+    b.addEventListener('pointerdown', e => e.stopPropagation());
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      const on = !it.bw;
+      const group = picked.has(it) && picked.size > 1 ? [...picked] : [it];
+      group.filter(g => g.kind !== 'note' && g.kind !== 'folder').forEach(g => setBW(g, on));
+    });
+    return b;
+  }
+  function setBW(it, on) {
+    if (on) it.bw = 1; else delete it.bw;
+    save(it);
+    const el = els.get(it.id); if (el && el._bw) el._bw();
+  }
+
   /* ---------- folders ---------- */
   const TILT = [[3, -3, 5], [-4, -1, -6], [2, 3, 9]];   // how the pictures under the top one sit: x, y, turn
   // a small picture of a card, for a folder's cover and the open folder
@@ -653,6 +679,7 @@
       ? Object.assign(document.createElement('video'), { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'auto', controls: !!big })
       : Object.assign(document.createElement('img'), { alt: '', draggable: false });
     if (k.kind === 'video') { node.setAttribute('muted', ''); node.setAttribute('playsinline', ''); }
+    if (k.bw) node.classList.add('bw');
     node.src = k.src || url;
     if (k.ar) node.style.aspectRatio = k.ar;
     return { node, url };
@@ -1051,6 +1078,18 @@
     if (fs.length) addFiles(fs, filter || 'do', null);
   });
 
+  /* ---------- background: grey or white, remembered ---------- */
+  {
+    const b = document.getElementById('bg-white'), root = document.documentElement;
+    const show = () => b.classList.toggle('on', root.dataset.bg === 'white');
+    b.addEventListener('click', () => {
+      if (root.dataset.bg === 'white') { delete root.dataset.bg; pref('bg', 'grey'); }
+      else { root.dataset.bg = 'white'; pref('bg', 'white'); }
+      show();
+    });
+    show();
+  }
+
   /* ---------- shuffle + resize ---------- */
   function shuffleAll(animate) {
     const placed = [];
@@ -1062,12 +1101,47 @@
       if (animate) setTimeout(() => el.style.transition = '', 700);
     });
   }
-  document.getElementById('shuffle').addEventListener('click', () => shuffleAll(true));
-  // little toggle: when on, the pictures are scattered anew every time the page loads
-  const autoBtn = document.getElementById('shuffle-auto');
-  const showAuto = () => { const on = pref('autoshuffle') === '1'; autoBtn.classList.toggle('on', on); autoBtn.setAttribute('aria-checked', on); };
-  showAuto();
-  autoBtn.addEventListener('click', () => { pref('autoshuffle', pref('autoshuffle') === '1' ? '0' : '1'); showAuto(); });
+  // the arrangement is only ever scattered on purpose: shuffle asks for a second click, and the last
+  // arrangement is kept (also across a reload, for 30 minutes) so "undo shuffle" or ⌘Z puts everything back
+  pref('autoshuffle', '0');   // the old "shuffle on every reload" switch is gone; make sure it's off
+  const shufBtn = document.getElementById('shuffle'), unshufBtn = document.getElementById('unshuffle');
+  const UNDO_FOR = 30 * 60 * 1000;
+  let shufAsk = 0;
+  const getUndo = () => { try { const u = JSON.parse(pref('undo-shuffle') || 'null'); return u && Date.now() - u.at < UNDO_FOR ? u : null; } catch { return null; } };
+  const showUndo = () => { unshufBtn.hidden = !getUndo(); };
+  shufBtn.addEventListener('click', () => {
+    if (!shufAsk) {
+      shufBtn.textContent = 'shuffle all?'; shufBtn.classList.add('ask');
+      shufAsk = setTimeout(() => { shufAsk = 0; shufBtn.textContent = 'shuffle'; shufBtn.classList.remove('ask'); }, 3000);
+      return;
+    }
+    clearTimeout(shufAsk); shufAsk = 0; shufBtn.textContent = 'shuffle'; shufBtn.classList.remove('ask');
+    pref('undo-shuffle', JSON.stringify({ at: Date.now(), pos: Object.fromEntries(items.map(it => [it.id, [it.x, it.y, it.z]])) }));
+    shuffleAll(true);
+    showUndo();
+  });
+  function undoShuffle() {
+    const u = getUndo();
+    if (!u) return false;
+    items.forEach(it => {
+      const p = u.pos[it.id], el = els.get(it.id);
+      if (!p || !el) return;
+      [it.x, it.y] = p; if (p[2]) { it.z = p[2]; el.style.zIndex = it.z; }
+      el.style.transition = 'left .6s cubic-bezier(.2,.9,.3,1), top .6s cubic-bezier(.2,.9,.3,1), transform .35s';
+      place(el, it); save(it);
+      setTimeout(() => el.style.transition = '', 700);
+    });
+    pref('undo-shuffle', '');
+    showUndo();
+    return true;
+  }
+  unshufBtn.addEventListener('click', undoShuffle);
+  addEventListener('keydown', e => {
+    if (mode !== 'free' || e.key.toLowerCase() !== 'z' || !(e.metaKey || e.ctrlKey) || e.shiftKey) return;
+    if (e.target.closest?.('input,textarea,[contenteditable]') || isOpen()) return;
+    if (undoShuffle()) e.preventDefault();
+  });
+  showUndo();
   addEventListener('resize', layout);
   document.getElementById('clear').addEventListener('click', () => { filter = null; refresh(); });
   const fileIn = document.getElementById('file');
@@ -1115,7 +1189,7 @@
     items = everything().filter(i => !gone.has(i)); inside.clear();
     W.items.forEach(w => {
       let it = items.find(i => i.id === w.id);
-      if (it) { if (it.src) delete it.in; Object.assign(it, w); }   // published cards sit where works.js says, in or out of a folder
+      if (it) { if (it.src) { delete it.in; delete it.bw; } Object.assign(it, w); }   // published cards sit where works.js says (place, folder, black and white)
       else { it = { rot: 0, title: '', ...w }; items.push(it); }
       if (it.kind === 'folder') it.pub = 1;
       zTop = Math.max(zTop, it.z || 1);
@@ -1163,7 +1237,6 @@
     sortInside();
     items.forEach(it => { zTop = Math.max(zTop, it.z || 1); makeCard(it); });
     if (!mergeWorks()) seed();
-    if (pref('autoshuffle') === '1') shuffleAll(false);
     refresh();
   }).catch(() => { if (!mergeWorks()) seed(); refresh(); }).finally(() => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('booting'))));
 })();
