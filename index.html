@@ -100,27 +100,23 @@
   .card.picked{outline:1px solid var(--ink);outline-offset:4px}
   #marquee{position:fixed;z-index:99995;display:none;border:1px solid var(--ink);background:rgba(128,128,128,.12);pointer-events:none}
   body.marqueeing,body.marqueeing *{user-select:none !important;cursor:crosshair !important}
-  /* ---------- folders: hold cards over a picture for a moment and let go; the folder opens on click ---------- */
+  /* ---------- folders: hold cards over a picture for a moment and let go. A folder is a little pile of its pictures
+     (like a stack on a Mac); a click spreads them out on the canvas around it, a click anywhere else puts them back ---------- */
   .card.droptarget{outline:2px solid var(--ink);outline-offset:6px}
   .card .stack{position:relative}
-  .card .stack::before,.card .stack::after{content:"";position:absolute;inset:0;z-index:-1;border:1px solid #cfcfcf;background:var(--bg)}
-  .card .stack::before{transform:translate(4px,-4px)}
-  .card .stack::after{transform:translate(8px,-8px)}
-  .card .stack .note{width:100%;height:auto;max-height:inherit}
-  .card .stack .n{position:absolute;left:0;bottom:0;background:var(--bg);color:var(--ink);font-size:9px;line-height:1;padding:3px 5px}
-  #folder{position:fixed;inset:0;z-index:100002;display:none;overflow:auto;background:var(--bg);padding:56px max(24px,8vw) 80px;cursor:default}
-  #folder.open{display:block}
-  #folder header{display:flex;align-items:baseline;gap:18px;margin-bottom:36px}
-  #folder header input{flex:1;min-width:0;border:0;border-bottom:1px solid transparent;outline:0;background:none;padding:2px 0;font:inherit;font-size:18px;color:var(--ink)}
-  #folder header input:focus{border-bottom-color:var(--ink)}
-  #folder header input::placeholder{color:var(--muted);opacity:1}
-  #folder header button,#folder .kid button{border:0;background:none;padding:0;cursor:pointer;font:inherit;font-size:12px;color:var(--muted)}
-  #folder header button:hover,#folder .kid button:hover{color:var(--ink)}
-  #folder .kids{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:36px 28px;align-items:start}
-  #folder .kid img,#folder .kid video{display:block;width:100%;height:auto}
-  #folder .kid .note{width:100%;max-height:none;font-size:11px;background:var(--bg);border:1px solid #cfcfcf;padding:9px;white-space:pre-wrap;overflow-wrap:anywhere}
-  #folder .kid p{display:flex;justify-content:space-between;gap:10px;margin:6px 0 0;font-size:11px}
-  #folder .kid p span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .card .stack .ly{position:absolute;inset:0;transform:translate(var(--lx),var(--ly)) rotate(var(--lr));transition:transform .25s cubic-bezier(.2,.8,.2,1);box-shadow:0 1px 4px rgba(0,0,0,.18)}
+  .card .stack .ly img,.card .stack .ly video{width:100%;height:100%;max-height:none !important;object-fit:cover}
+  .card .stack .ly .note{width:100%;height:100%;max-height:none}
+  .card .stack .top{position:relative;box-shadow:0 1px 4px rgba(0,0,0,.22)}
+  .card .stack .top .note{width:100%;height:auto;max-height:inherit}
+  .card.is-folder:hover .stack .ly{transform:translate(calc(var(--lx) * 1.6),calc(var(--ly) * 1.6)) rotate(calc(var(--lr) * 1.6))}
+  .card.is-folder.spread .stack .ly{transform:none;opacity:0}
+  .card.is-folder.spread .stack{opacity:.3;transition:opacity .3s}
+  .card.fan{z-index:99980 !important;transition:opacity .3s,left .45s cubic-bezier(.2,.9,.3,1),top .45s cubic-bezier(.2,.9,.3,1),transform .45s cubic-bezier(.2,.9,.3,1);animation:none;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+  .card.fan.dragging{z-index:99990 !important;transition:opacity .3s}
+  .card.fan.gone{opacity:0;transform:scale(.4)}
+  .card.fan .note{width:100%;max-height:none}
+  body.spreading .card:not(.fan):not(.spread){opacity:.25}
   @media (max-width:900px), (hover:none){
     #add{display:grid}
     nav{grid-template-columns:1fr;justify-items:center;row-gap:8px}
@@ -154,7 +150,6 @@
 
 <div id="stage"></div>
 <div id="marquee"></div>
-<div id="folder" role="dialog" aria-label="folder"><header><input maxlength="60" placeholder="folder" aria-label="folder name"><button class="unfold" title="put everything back on the canvas">unfold all</button><button class="close" title="close (esc)">close</button></header><div class="kids"></div></div>
 <div id="veil"></div>
 <div id="editor"><textarea spellcheck="true" placeholder=""></textarea><button class="ex" title="bigger / smaller" aria-label="bigger or smaller"><svg viewBox="0 0 18 18" fill="none" stroke="#3d3b3b" stroke-width="1.4"><path d="M1 5V1h4M13 1h4v4M17 13v4h-4M5 17H1v-4"/></svg></button></div>
 <div id="tools">
@@ -191,7 +186,6 @@
   document.documentElement.dataset.mode = mode;
   const els = new Map();
   const inside = new Map();   // cards tucked inside a folder (it.in = the folder's id): not on the canvas
-  const folderView = document.getElementById('folder');
   const everything = () => [...items, ...inside.values()];
   const kidsOf = f => [...inside.values()].filter(k => k.in === f.id).sort((a, b) => (a.t || 0) - (b.t || 0));
 
@@ -207,7 +201,7 @@
   function applyZoom() { stage.style.transform = zs === 1 && !ztx && !zty ? '' : `translate(${ztx}px,${zty}px) scale(${zs})`; }
   function resetZoom() { zs = 1; ztx = zty = 0; sp.s = 1; sp.ox = sp.oy = 0; applyZoom(); }
   addEventListener('wheel', e => {
-    if (mode !== 'free' || folderView.classList.contains('open')) return;   // the grid (and an open folder) scroll normally
+    if (mode !== 'free') return;   // the grid scrolls normally
     e.preventDefault();
     // two fingers moving = slide the view in any direction; pinch (or ⌘ + two fingers) = zoom
     if (!e.ctrlKey && !e.metaKey) {
@@ -365,11 +359,18 @@
     label();
     let url = null, inp = null;
     if (it.kind === 'folder') {
-      // a folder: the first thing inside on top of a little stack, and how many there are
-      const kids = kidsOf(it), cover = kids.find(k => k.kind !== 'note') || kids[0];
+      // a folder: its pictures piled on top of each other, each a little askew, like a stack on a Mac
+      const kids = kidsOf(it), pile = [...kids.filter(k => k.kind !== 'note'), ...kids.filter(k => k.kind === 'note')].slice(0, 4);
       const stack = Object.assign(document.createElement('div'), { className: 'stack' });
-      if (cover) { const th = thumb(cover, false); url = th.url; stack.append(th.node); }
-      stack.append(Object.assign(document.createElement('span'), { className: 'n', textContent: kids.length }));
+      const urls = [];
+      pile.slice().reverse().forEach((k, i, all) => {
+        const top = i === all.length - 1;
+        const th = thumb(k, false); if (th.url) urls.push(th.url);
+        const ly = Object.assign(document.createElement('div'), { className: top ? 'top' : 'ly' });
+        if (!top) { const [lx, lyy, lr] = TILT[all.length - 2 - i]; ly.style.cssText = `--lx:${lx}px;--ly:${lyy}px;--lr:${lr}deg`; }
+        ly.append(th.node); stack.append(ly);
+      });
+      el._urls = urls;
       inp = Object.assign(document.createElement('input'), { className: 't', placeholder: 'folder', maxLength: 60, value: it.title || '' });
       el.classList.add('is-folder');
       x.title = 'unfold: put everything back on the canvas';
@@ -511,7 +512,8 @@
       if (el._moved) { el._moved = false; return; }
       const touch = matchMedia('(hover: none)').matches;
       // a note opens for writing on click (on touch: first tap shows its buttons, the next tap opens it)
-      if (it.kind === 'folder' && (!touch || el.classList.contains('sel'))) { el.classList.remove('sel'); openFolder(it); return; }
+      if (it.kind === 'folder' && downOnSpread === it) { downOnSpread = null; return; }   // that click just put them back
+      if (it.kind === 'folder' && (!touch || el.classList.contains('sel'))) { el.classList.remove('sel'); spreadOut(it); return; }
       if (it.kind === 'note' && (!touch || el.classList.contains('sel'))) {
         el.classList.remove('sel');
         const r = el.getBoundingClientRect();
@@ -532,6 +534,7 @@
   }
 
   /* ---------- folders ---------- */
+  const TILT = [[3, -3, 5], [-4, -1, -6], [2, 3, 9]];   // how the pictures under the top one sit: x, y, turn
   // a small picture of a card, for a folder's cover and the open folder
   function thumb(k, big) {
     if (k.kind === 'note') return { node: Object.assign(document.createElement('div'), { className: 'note', textContent: k.text || '' }), url: null };
@@ -546,8 +549,9 @@
   }
   function redraw(it) {   // rebuild one card (a folder whose contents changed)
     const old = els.get(it.id);
-    if (old) { old.remove(); if (old._url) URL.revokeObjectURL(old._url); els.delete(it.id); }
+    if (old) { old.remove(); if (old._url) URL.revokeObjectURL(old._url); (old._urls || []).forEach(u => URL.revokeObjectURL(u)); els.delete(it.id); }
     const el = makeCard(it); el.style.animation = 'none';
+    if (spreadF === it) el.classList.add('spread');
   }
   function tuck(k, f) {   // put a card inside folder f
     const el = els.get(k.id);
@@ -577,10 +581,11 @@
     redraw(f); refresh();
   }
   // take a card out of its folder; it lands next to the folder
-  function takeOut(k, quiet) {
+  function takeOut(k, quiet, at) {
     const f = items.find(i => i.id === k.in);
     delete k.in; inside.delete(k.id);
-    if (f) { k.x = clamp(f.x + rnd(0.03, 0.08)); k.y = clamp(f.y + rnd(-0.08, 0.08)); }
+    if (at) Object.assign(k, at);
+    else if (f) { k.x = clamp(f.x + rnd(0.03, 0.08)); k.y = clamp(f.y + rnd(-0.08, 0.08)); }
     k.z = ++zTop;
     items.push(k); save(k); makeCard(k);
     if (quiet || !f) return;
@@ -589,39 +594,125 @@
     else redraw(f);
   }
   function dropFolder(f) {
-    const el = els.get(f.id); if (el) { el.remove(); if (el._url) URL.revokeObjectURL(el._url); els.delete(f.id); }
+    if (spreadF === f) endSpread(true);
+    const el = els.get(f.id); if (el) { el.remove(); if (el._url) URL.revokeObjectURL(el._url); (el._urls || []).forEach(u => URL.revokeObjectURL(u)); els.delete(f.id); }
     items = items.filter(i => i !== f); remove(f.id);
   }
   function unfold(f) {
     kidsOf(f).forEach(k => takeOut(k, true));
-    dropFolder(f); closeFolder(); refresh();
+    dropFolder(f); refresh();
   }
-  let openF = null, viewUrls = [];
-  function openFolder(f) {
-    openF = f;
-    const name = folderView.querySelector('input');
-    name.value = f.title || '';
-    name.oninput = () => { f.title = name.value; save(f); const i = els.get(f.id)?.querySelector('.t'); if (i) i.value = f.title; };
-    folderView.querySelector('.unfold').onclick = () => unfold(f);
-    folderView.querySelector('.close').onclick = closeFolder;
-    const list = folderView.querySelector('.kids');
-    list.textContent = ''; viewUrls.forEach(u => URL.revokeObjectURL(u)); viewUrls = [];
-    kidsOf(f).forEach(k => {
-      const box = Object.assign(document.createElement('figure'), { className: 'kid' });
-      box.style.margin = 0;
-      const th = thumb(k, true); if (th.url) viewUrls.push(th.url);
-      const cap = document.createElement('p');
-      const out = Object.assign(document.createElement('button'), { textContent: 'take out', title: 'put it back on the canvas' });
-      out.onclick = () => { takeOut(k); refresh(); if (inside.size && kidsOf(f).length && items.includes(f)) openFolder(f); else closeFolder(); };
-      cap.append(Object.assign(document.createElement('span'), { textContent: k.title || k.name || '' }), out);
-      box.append(th.node, cap); list.append(box);
+
+  // click a folder: everything in it spreads out around it, right on the canvas, until a click somewhere else.
+  // A spread-out picture can be dragged away: it leaves the folder and stays where it's let go (or, held over
+  // another picture for a moment, goes into that one's folder)
+  let spreadF = null, fans = [], downOnSpread = null;
+  function spreadOut(f) {
+    if (spreadF) endSpread(true);
+    const fel = els.get(f.id); if (!fel) return;
+    spreadF = f; fans = [];
+    fel.classList.add('spread'); document.body.classList.add('spreading');
+    const kids = kidsOf(f), free = mode === 'free';
+    const w = free ? (f.w || CW) : CW, maxH = free ? w * 1.4445 : 130;
+    const hOf = k => k.kind === 'note' ? Math.min(maxH, 60) : Math.min(maxH, w / (k.ar || 1));
+    const box = fel.querySelector('.stack') || fel;
+    const cx = fel.offsetLeft + fel.offsetWidth / 2, cy = fel.offsetTop + box.offsetHeight / 2;
+    // the part of the page that's on screen right now, in the stage's own pixels
+    const a = toStage(0, 0), b = toStage(innerWidth, innerHeight), sy = free ? 0 : scrollY;
+    const vis = { l: a.x + 12, t: a.y + sy + 12, r: b.x - 12, b: b.y + sy - 12 };
+    // rings (ovals, as pictures are taller than wide) around the pile: as many on each ring as fit, the next one further out
+    const hMax = Math.max(box.offsetHeight, ...kids.map(hOf)), GAP = 30, cell = (w + hMax) / 2 + GAP;
+    const spots = [];
+    for (let ring = 1; spots.length < kids.length; ring++) {
+      const rx = ring * (w + GAP) * 1.05, ry = ring * (hMax + GAP);
+      const n = Math.min(kids.length - spots.length, Math.max(1, Math.floor(2 * Math.PI * Math.sqrt((rx * rx + ry * ry) / 2) / cell)));
+      const a0 = -Math.PI / 2 + (ring % 2 ? 0 : Math.PI / n);
+      for (let i = 0; i < n; i++) spots.push({ x: cx + rx * Math.cos(a0 + i * 2 * Math.PI / n), y: cy + ry * Math.sin(a0 + i * 2 * Math.PI / n) });
+    }
+    // near an edge of the screen the whole ring slides in (not each picture on its own, which would pile them up)
+    const bx = kids.map((k, i) => ({ l: spots[i].x - w / 2, t: spots[i].y - hOf(k) / 2, r: spots[i].x + w / 2, b: spots[i].y + hOf(k) / 2 }));
+    const L = Math.min(...bx.map(q => q.l)), T = Math.min(...bx.map(q => q.t)), R = Math.max(...bx.map(q => q.r)), B = Math.max(...bx.map(q => q.b));
+    const shift = (lo, hi, vlo, vhi) => hi - lo > vhi - vlo ? (vlo + vhi - lo - hi) / 2 : lo < vlo ? vlo - lo : hi > vhi ? vhi - hi : 0;
+    const dx = shift(L, R, vis.l, vis.r), dy = shift(T, B, vis.t, vis.b);
+    kids.forEach((k, i) => {
+      const h = hOf(k);
+      const left = Math.round(bx[i].l + dx), top = Math.round(bx[i].t + dy);
+      const fe = document.createElement('figure');
+      fe.className = 'card fan'; fe.dataset.tag = f.tag;
+      fe.style.width = w + 'px';
+      fe.style.left = cx - w / 2 + 'px'; fe.style.top = cy - h / 2 + 'px';
+      fe.classList.add('gone');
+      const th = thumb(k, false);
+      if (k.kind !== 'note') th.node.style.maxHeight = maxH + 'px';
+      fe.append(th.node);
+      stage.append(fe);
+      const fan = { k, fe, url: th.url, left, top };
+      fans.push(fan);
+      requestAnimationFrame(() => requestAnimationFrame(() => {   // from the pile out to its place
+        fe.classList.remove('gone');
+        fe.style.left = left + 'px'; fe.style.top = top + 'px';
+      }));
+      if (free) fe.addEventListener('pointerdown', e => dragFan(e, fan, f));
     });
-    folderView.classList.add('open');
   }
-  function closeFolder() {
-    if (!openF) return;
-    folderView.classList.remove('open'); openF = null;
-    folderView.querySelector('.kids').textContent = ''; viewUrls.forEach(u => URL.revokeObjectURL(u)); viewUrls = [];
+  function endSpread(now) {
+    if (!spreadF) return;
+    const fel = els.get(spreadF.id);
+    if (fel) fel.classList.remove('spread');
+    document.body.classList.remove('spreading');
+    const cx = fel ? fel.offsetLeft + fel.offsetWidth / 2 : 0, cy = fel ? fel.offsetTop + (fel.querySelector('.stack') || fel).offsetHeight / 2 : 0;
+    fans.forEach(({ fe, url }) => {
+      const bye = () => { fe.remove(); if (url) URL.revokeObjectURL(url); };
+      if (now || !fel) return bye();
+      fe.style.left = cx - fe.offsetWidth / 2 + 'px'; fe.style.top = cy - fe.offsetHeight / 2 + 'px';
+      fe.classList.add('gone');
+      setTimeout(bye, 450);
+    });
+    spreadF = null; fans = [];
+  }
+  function dragFan(e, fan, f) {
+    if (e.button) return;
+    e.preventDefault(); e.stopPropagation();
+    const { fe, k } = fan, x0 = e.clientX, y0 = e.clientY;
+    let moved = false, over = null, armed = false, armTimer = 0;
+    fe.setPointerCapture(e.pointerId);
+    const setOver = t => {
+      if (t === over) return;
+      clearTimeout(armTimer); if (over) over.classList.remove('droptarget');
+      over = t; armed = false;
+      if (t) armTimer = setTimeout(() => { armed = true; t.classList.add('droptarget'); }, 450);
+    };
+    const overFolder = ev => { const r = els.get(f.id)?.getBoundingClientRect(); return r && ev.clientX > r.left && ev.clientX < r.right && ev.clientY > r.top && ev.clientY < r.bottom; };
+    const move = ev => {
+      if (!moved && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 6) { moved = true; fe.classList.add('dragging'); }
+      if (!moved) return;
+      fe.style.left = fan.left + (ev.clientX - x0) / zs + 'px'; fe.style.top = fan.top + (ev.clientY - y0) / zs + 'px';
+      const t = overFolder(ev) ? null : document.elementsFromPoint(ev.clientX, ev.clientY).find(n => n.classList?.contains('card') && !n.classList.contains('fan') && n !== els.get(f.id));
+      const ti = t && items.find(i => els.get(i.id) === t);
+      setOver(ti && ti.kind !== 'note' ? t : null);
+    };
+    const up = ev => {
+      fe.removeEventListener('pointermove', move); fe.removeEventListener('pointerup', up); fe.removeEventListener('pointercancel', up);
+      fe.classList.remove('dragging');
+      const target = ev.type === 'pointerup' && armed && over ? items.find(i => els.get(i.id) === over) : null;
+      clearTimeout(armTimer); if (over) over.classList.remove('droptarget');
+      if (!moved) return;
+      if (ev.type !== 'pointerup' || overFolder(ev)) {   // let go on the pile (or lost): it slides back to its place
+        fe.style.left = fan.left + 'px'; fe.style.top = fan.top + 'px';
+        return;
+      }
+      // out of the folder: a card of its own, right where it was let go
+      const left = parseFloat(fe.style.left), top = parseFloat(fe.style.top), W = innerWidth;
+      fans = fans.filter(x => x !== fan); fe.remove(); if (fan.url) URL.revokeObjectURL(fan.url);
+      takeOut(k, false, {
+        x: clamp((unspreadX(left) - PAD) / Math.max(1, W - 2 * PAD - CW)),
+        y: clamp((unspreadY(top) - TOP) / span(CARDH))
+      });
+      if (!items.includes(f)) endSpread(true);   // only one was left: the folder is gone
+      if (target) fold([k], target);
+      refresh();
+    };
+    fe.addEventListener('pointermove', move); fe.addEventListener('pointerup', up); fe.addEventListener('pointercancel', up);
   }
 
   /* ---------- group select ---------- */
@@ -669,7 +760,7 @@
   });
   addEventListener('keydown', e => {
     if (e.key !== 'Escape' || isOpen()) return;
-    if (openF) closeFolder(); else if (picked.size) clearPicked();
+    if (spreadF) endSpread(); else if (picked.size) clearPicked();
   });
 
   // cards inside a folder leave the canvas list; a card whose folder is gone comes back out; a folder with nothing in it goes
@@ -741,6 +832,11 @@
   let skipClick = false;
   document.addEventListener('pointerdown', e => {
     skipClick = isOpen() || !!document.querySelector('.card.sel') || (picked.size > 0 && !e.target.closest('.card'));
+    downOnSpread = null;
+    if (spreadF && !e.target.closest('.fan')) {   // a click anywhere but on a spread-out picture puts them back in the pile
+      if (e.target.closest('.card') === els.get(spreadF.id)) downOnSpread = spreadF;
+      skipClick = true; endSpread();
+    }
     if (isOpen() && !editor.contains(e.target)) closeEditor();
   }, true);
   document.addEventListener('click', e => {
@@ -870,6 +966,7 @@
   document.addEventListener('click', e => { if (!e.target.closest('.card')) document.querySelectorAll('.card.sel').forEach(c => c.classList.remove('sel')); });
   const modeBtn = document.getElementById('freedom');
   function setMode(m) {
+    endSpread(true);
     mode = m; pref('mode', m); pref('sort', sortBy);
     clearPicked();
     resetZoom();
