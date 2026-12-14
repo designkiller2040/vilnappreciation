@@ -6,7 +6,9 @@
 <title>I create // I appreciate</title>
 <style>
   :root{ --bg:#f1f1f1; --ink:#0f0f0f; --muted:#8d8d8d; }
-  html[data-bg="white"]{ --bg:#fff; }   /* the "white" switch in #tools; nav/footer/#tools still read: #e2e2e2 on #fff → #1d1d1d */
+  html[data-bg="black"]{ --bg:#000; --ink:#ededed; --muted:#7a7a7a; }   /* the "black" switch in #tools; nav/footer/#tools keep their own --ink and read #e2e2e2 on black */
+  html[data-bg="black"] .card .note{border-color:#333}
+  html[data-bg="black"] .card .t::placeholder{color:#888}
   *{box-sizing:border-box}
   html,body{margin:0;min-height:100%}
   html[data-mode="free"], html[data-mode="free"] body{overflow:hidden;height:100%}
@@ -138,7 +140,7 @@
     .card .snd{padding:8px 10px;font-size:11px;bottom:28px}
   }
 </style>
-<script>try { if (localStorage.getItem('pref-bg') === 'white') document.documentElement.dataset.bg = 'white'; } catch {}   // before first paint, so no grey flash</script>
+<script>try { if (localStorage.getItem('pref-bg') === 'black') document.documentElement.dataset.bg = 'black'; } catch {}   // before first paint, so no grey flash</script>
 </head>
 <body>
 
@@ -164,7 +166,7 @@
   <button id="sort-created" title="by the date in the picture's metadata" hidden>date created</button>
   <button id="export" title="save all pictures and notes on this page as a file">export</button>
   <span id="shuffle-wrap"><button id="unshuffle" title="put every picture back where it was before the last shuffle" hidden>undo shuffle</button><button id="shuffle" title="scatter everything again (click twice)">shuffle</button></span>
-  <button id="bg-white" title="white background (click again for grey)">white</button>
+  <button id="bg-black" title="black background (click again for grey)">black</button>
 </div>
 
 <script>document.write('<script src="works.js?' + Date.now() + '"><\/script>');   // always the newest works, never a browser-cached copy</script>
@@ -1004,13 +1006,13 @@
     if (fs.length) addFiles(fs, filter || 'do', null);
   });
 
-  /* ---------- background: grey or white, remembered ---------- */
+  /* ---------- background: grey or black, remembered ---------- */
   {
-    const b = document.getElementById('bg-white'), root = document.documentElement;
-    const show = () => b.classList.toggle('on', root.dataset.bg === 'white');
+    const b = document.getElementById('bg-black'), root = document.documentElement;
+    const show = () => b.classList.toggle('on', root.dataset.bg === 'black');
     b.addEventListener('click', () => {
-      if (root.dataset.bg === 'white') { delete root.dataset.bg; pref('bg', 'grey'); }
-      else { root.dataset.bg = 'white'; pref('bg', 'white'); }
+      if (root.dataset.bg === 'black') { delete root.dataset.bg; pref('bg', 'grey'); }
+      else { root.dataset.bg = 'black'; pref('bg', 'black'); }
       show();
     });
     show();
