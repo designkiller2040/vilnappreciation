@@ -217,7 +217,7 @@
     }
     const d = clamp(e.deltaY, -40, 40);       // a mouse wheel click is a big jump; keep each step gentle
     const k = e.ctrlKey ? Math.exp(-d * 0.01) : Math.exp(d * 0.003);   // ⌘ + swipe up = closer
-    const ns = clamp(zs * k, 0.3, 4);
+    const ns = clamp(zs * k, 0.08, 4);   // far enough out to see a huge canvas at once
     // the cards float toward (zoom in) or away from (zoom out) the point under the cursor
     const P = toStage(e.clientX, e.clientY), g = Math.pow(ns / zs, -SPREAD);
     sp.ox = P.x + g * (sp.ox - P.x); sp.oy = P.y + g * (sp.oy - P.y); sp.s *= g;
@@ -253,6 +253,8 @@
 
   /* ---------- helpers ---------- */
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  // where a card may sit on the freedom canvas, in screens from the starting view: huge, so the canvas is practically endless
+  const WORLD = 50, pos = v => clamp(v, -WORLD, WORLD + 1);
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   // best-candidate scatter: pick the free-est spot so cards overlap as little as possible
@@ -497,8 +499,8 @@
         setOver(findTarget(ev));
         const dx = (ev.clientX - cx0) / zs, dy = (ev.clientY - cy0) / zs;   // in unzoomed page pixels
         start.forEach(({ g, gel, left, top }) => {
-          g.x = clamp((unspreadX(left + dx) - PAD) / Math.max(1, W - 2 * PAD - CW));
-          g.y = clamp((unspreadY(top + dy) - TOP) / span(h));
+          g.x = pos((unspreadX(left + dx) - PAD) / Math.max(1, W - 2 * PAD - CW));
+          g.y = pos((unspreadY(top + dy) - TOP) / span(h));
           place(gel, g);
         });
       };
@@ -591,7 +593,7 @@
     const f = items.find(i => i.id === k.in);
     delete k.in; inside.delete(k.id);
     if (at) Object.assign(k, at);
-    else if (f) { k.x = clamp(f.x + rnd(0.03, 0.08)); k.y = clamp(f.y + rnd(-0.08, 0.08)); }
+    else if (f) { k.x = pos(f.x + rnd(0.03, 0.08)); k.y = pos(f.y + rnd(-0.08, 0.08)); }
     k.z = ++zTop;
     items.push(k); save(k); makeCard(k);
     if (quiet || !f) return;
@@ -711,8 +713,8 @@
       const left = parseFloat(fe.style.left), top = parseFloat(fe.style.top), W = innerWidth;
       fans = fans.filter(x => x !== fan); fe.remove(); if (fan.url) URL.revokeObjectURL(fan.url);
       takeOut(k, false, {
-        x: clamp((unspreadX(left) - PAD) / Math.max(1, W - 2 * PAD - CW)),
-        y: clamp((unspreadY(top) - TOP) / span(CARDH))
+        x: pos((unspreadX(left) - PAD) / Math.max(1, W - 2 * PAD - CW)),
+        y: pos((unspreadY(top) - TOP) / span(CARDH))
       });
       if (!items.includes(f)) endSpread(true);   // only one was left: the folder is gone
       if (target) fold([k], target);
@@ -822,8 +824,8 @@
       const it = { id: crypto.randomUUID(), kind: 'note', text, tag: filter || 'do', t: Date.now(), title: '', name: '', rot: 0, z: ++zTop, ...spot(items) };
       if (mode === 'free') {   // the box forms around the words, where they were written
         const p = toStage(editPt.x, editPt.y);
-        it.x = clamp((unspreadX(p.x - NOTE_IN) - PAD) / Math.max(1, innerWidth - 2 * PAD - CW));
-        it.y = clamp((unspreadY(p.y - NOTE_IN) - TOP) / span(CARDH));
+        it.x = pos((unspreadX(p.x - NOTE_IN) - PAD) / Math.max(1, innerWidth - 2 * PAD - CW));
+        it.y = pos((unspreadY(p.y - NOTE_IN) - TOP) / span(CARDH));
       }
       items.push(it); save(it); makeCard(it); refresh();
     }
@@ -907,8 +909,8 @@
       const it = { id: crypto.randomUUID(), ...(vid ? { kind: 'video' } : {}), tag, t: Date.now() + i, c: created, title: '', name: imgs[i].name.replace(/\.[^.]+$/, ''), blob, rot: 0, z: ++zTop, ...spot(items) };
       if (pt && i === 0) {
         const p = toStage(pt.x, pt.y);
-        it.x = clamp((unspreadX(p.x - CW / 2) - PAD) / Math.max(1, innerWidth - 2 * PAD - CW));
-        it.y = clamp((unspreadY(p.y - 60) - TOP) / span(EST_H));
+        it.x = pos((unspreadX(p.x - CW / 2) - PAD) / Math.max(1, innerWidth - 2 * PAD - CW));
+        it.y = pos((unspreadY(p.y - 60) - TOP) / span(EST_H));
       }
       items.push(it); save(it);
       makeCard(it, i === imgs.length - 1);
