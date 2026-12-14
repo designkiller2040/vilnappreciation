@@ -165,6 +165,34 @@
 
 <script>document.write('<script src="works.js?' + Date.now() + '"><\/script>');   // always the newest works, never a browser-cached copy</script>
 <script>
+/* ---------- every video plays on its own: silent, looping, inline ---------- */
+(() => {
+  // browsers only let a video start by itself when it is muted and inline, and some still say no
+  // until the page is touched; so every video gets asked again whenever there is a new chance
+  const go = v => {
+    if (!v.paused || v.dataset.hold) return;
+    if (!v.dataset.heard) { v.muted = true; v.setAttribute('muted', ''); }
+    v.loop = true; v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', '');
+    if (v.preload !== 'auto') v.preload = 'auto';
+    const p = v.play(); if (p) p.catch(() => {});
+  };
+  const all = () => document.querySelectorAll('video').forEach(go);
+  const hook = v => {
+    if (v._auto) return; v._auto = true;
+    ['loadedmetadata', 'loadeddata', 'canplay'].forEach(t => v.addEventListener(t, () => go(v)));
+    v.addEventListener('volumechange', () => { if (!v.muted) v.dataset.heard = 1; else delete v.dataset.heard; });
+    v.addEventListener('pause', () => setTimeout(() => { if (v.isConnected && !v.ended) go(v); }, 300));   // nothing should leave it stopped
+    go(v);
+  };
+  const scan = n => { if (n.nodeType !== 1) return; if (n.tagName === 'VIDEO') hook(n); else n.querySelectorAll && n.querySelectorAll('video').forEach(hook); };
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(scan))).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', () => scan(document.body));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) all(); });
+  addEventListener('pageshow', all); addEventListener('focus', all);
+  ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(t => addEventListener(t, all, { capture: true, passive: true }));
+})();
+</script>
+<script>
 (() => {
   const CW = 90, PAD = 24, BOT = 110, EST_H = 140;
   const CARDH = 156, TOP = 48, SAFE = 48, NAVH = 30, BAND = NAVH + 2 * SAFE;   // SAFE = clear space above and below the tabs row
@@ -392,7 +420,7 @@
       el.append(x, tg, box);
     } else if (it.kind === 'video') {
       // a video: plays silently on a loop, like a moving picture; the sound button turns the sound on
-      const v = Object.assign(document.createElement('video'), { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'metadata' });
+      const v = Object.assign(document.createElement('video'), { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'auto' });
       v.setAttribute('muted', ''); v.setAttribute('playsinline', '');   // iPhone only autoplays with these as attributes
       url = it.src || URL.createObjectURL(it.blob);
       v.src = url;
@@ -548,7 +576,7 @@
     if (k.kind === 'note') return { node: Object.assign(document.createElement('div'), { className: 'note', textContent: k.text || '' }), url: null };
     const url = k.src ? null : URL.createObjectURL(k.blob);
     const node = k.kind === 'video'
-      ? Object.assign(document.createElement('video'), { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'metadata', controls: !!big })
+      ? Object.assign(document.createElement('video'), { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'auto', controls: !!big })
       : Object.assign(document.createElement('img'), { alt: '', draggable: false });
     if (k.kind === 'video') { node.setAttribute('muted', ''); node.setAttribute('playsinline', ''); }
     node.src = k.src || url;
