@@ -43,6 +43,7 @@
   html[data-mode="free"] .card{cursor:grab;touch-action:none}
   .booting .card{transition:none !important;animation:none !important}
   @keyframes pop{from{opacity:0}}
+  .card.lens-settle{transition:opacity .3s,filter .3s,left .5s cubic-bezier(.2,.8,.2,1),top .5s cubic-bezier(.2,.8,.2,1),translate .4s cubic-bezier(.2,.8,.2,1),scale .4s cubic-bezier(.2,.8,.2,1)}
   .card.dragging{transition:opacity .3s,filter .3s;cursor:grabbing;z-index:99990 !important}
   /* a picture is never cut: in organize it fits inside its little box whole (a very tall one shows narrow, a very wide one short) */
   .card img,.card video{display:block;width:100%;height:auto;max-height:130px;object-fit:contain;pointer-events:none}
@@ -192,6 +193,7 @@
   <button id="export" title="save all pictures and notes on this page as a file">export</button>
   <span id="shuffle-wrap"><button id="unshuffle" title="put every picture back where it was before the last shuffle" hidden>undo shuffle</button><button id="shuffle" title="scatter everything again (click twice)">shuffle</button></span>
   <button id="bg-black" title="black background (click again for grey)">black</button>
+  <button id="lens" title="soft curved-glass look at the screen edges (click to turn off / on)">lens</button>
 </div>
 
 <script>document.write('<script src="works.js?' + Date.now() + '"><\/script>');   // always the newest works, never a browser-cached copy</script>
@@ -286,6 +288,47 @@
     zs = ns;
     if (g !== 1) items.forEach(it => { const el = els.get(it.id); if (el && !el.classList.contains('dragging')) place(el, it); });
   }
+  /* ---------- lens: a very soft fisheye at the screen's edges (freedom view only) ----------
+     The middle of the screen is untouched. Toward the edges each card is drawn a little smaller, squeezed along
+     the line from the middle and pulled a touch inward, like looking through a curved glass. Only the cards'
+     own `translate`/`scale` change (never left/top, never the stage), so saved spots, drag, box-select and the
+     frosted folder sheet all keep working; the browser hit-tests what you see.
+     LENS = strength. 0 = off, 0.025 = very subtle (default), 0.05 = clearly visible, 0.1 = strong. */
+  const LENS = 0.025;
+  let lensOn = LENS > 0 && pref('lens') !== 'off'; var lensQ = 0;
+  const lensSize = new WeakMap();   // each card's own width/height (cached; a ResizeObserver keeps it fresh)
+  const lensRO = new ResizeObserver(es => { es.forEach(e => lensSize.set(e.target, [e.target.offsetWidth, e.target.offsetHeight])); lensSoon(); });
+  function lensSoon() { if (!lensQ) lensQ = requestAnimationFrame(lensNow); }
+  function lensNow() {
+    lensQ = 0;
+    const on = lensOn && mode === 'free', W = innerWidth, H = innerHeight, hw = W / 2, hh = H / 2;
+    for (const el of stage.children) {
+      if (!el.classList.contains('card')) continue;
+      // a card in your hand keeps the look it had when picked up, so it stays exactly under the pointer;
+      // on drop it settles softly into the glass
+      if (el.classList.contains('dragging') || el.classList.contains('resizing')) { el._lf = 1; continue; }
+      if (el._lf) { el._lf = 0; el.classList.add('lens-settle'); clearTimeout(el._lst); el._lst = setTimeout(() => el.classList.remove('lens-settle'), 450); }
+      let t = '', sc = '';
+      if (on) {
+        let wh = lensSize.get(el);
+        if (!wh) { lensRO.observe(el); wh = [el.offsetWidth, el.offsetHeight]; lensSize.set(el, wh); }
+        const x = parseFloat(el.style.left) || 0, y = parseFloat(el.style.top) || 0;
+        const nx = (ztx + zs * (x + wh[0] / 2) - hw) / hw, ny = (zty + zs * (y + wh[1] / 2) - hh) / hh;   // -1…1 across the screen
+        const r2 = Math.min(nx * nx + ny * ny, 2.5);
+        if (r2 > 1e-4) {
+          const f = r2 * Math.sqrt(r2) * LENS;   // 0 in the middle, LENS at the edge, grows faster toward corners
+          const base = 1 - 0.6 * f, ax = nx * nx / r2, ay = ny * ny / r2;   // ax/ay: how much of the squeeze goes sideways / up-down
+          t = `${(-nx * hw * f / zs).toFixed(2)}px ${(-ny * hh * f / zs).toFixed(2)}px`;
+          sc = `${(base - 1.2 * f * ax).toFixed(4)} ${(base - 1.2 * f * ay).toFixed(4)}`;
+        }
+      }
+      if (el._lt !== t) { el._lt = t; el.style.translate = t; }
+      if (el._ls !== sc) { el._ls = sc; el.style.scale = sc; }
+    }
+  }
+  // anything that moves a card (drag, glide, zoom, new cards, folders opening) reruns the lens on the next frame
+  new MutationObserver(lensSoon).observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+  addEventListener('resize', lensSoon);
   function zoomingNow() {
     document.body.classList.add('zooming'); clearTimeout(zoomEnd);
     zoomEnd = setTimeout(() => document.body.classList.remove('zooming'), 200);
@@ -1126,6 +1169,15 @@
       else { root.dataset.bg = 'black'; pref('bg', 'black'); }
       show();
     });
+    show();
+  }
+
+  /* ---------- lens switch: on by default, remembered ---------- */
+  {
+    const b = document.getElementById('lens');
+    if (LENS <= 0) b.hidden = true;
+    const show = () => b.classList.toggle('on', lensOn);
+    b.addEventListener('click', () => { lensOn = !lensOn; pref('lens', lensOn ? 'on' : 'off'); show(); lensSoon(); });
     show();
   }
 
