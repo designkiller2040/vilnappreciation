@@ -237,31 +237,54 @@
   const unspreadX = v => (v + AX - sp.ox) / sp.s - AX, unspreadY = v => (v + AY - sp.oy) / sp.s - AY;
   const toStage = (cx, cy) => ({ x: (cx - ztx) / zs, y: (cy - zty) / zs });   // screen point → point on the unzoomed page
   function applyZoom() { stage.style.transform = zs === 1 && !ztx && !zty ? '' : `translate(${ztx}px,${zty}px) scale(${zs})`; }
-  function resetZoom() { zs = 1; ztx = zty = 0; sp.s = 1; sp.ox = sp.oy = 0; applyZoom(); }
+  function resetZoom() { zs = 1; ztx = zty = 0; sp.s = 1; sp.ox = sp.oy = 0; mo.px = mo.py = mo.lz = 0; applyZoom(); }
+  // zoom by k around a screen point; the cards float toward (zoom in) or away from (zoom out) that point
+  function zoomAround(k, cx, cy) {
+    const ns = zs * k;
+    const P = toStage(cx, cy), g = Math.pow(ns / zs, -SPREAD);
+    sp.ox = P.x + g * (sp.ox - P.x); sp.oy = P.y + g * (sp.oy - P.y); sp.s *= g;
+    ztx = cx - (cx - ztx) * ns / zs;
+    zty = cy - (cy - zty) * ns / zs;
+    zs = ns;
+    if (g !== 1) items.forEach(it => { const el = els.get(it.id); if (el && !el.classList.contains('dragging')) place(el, it); });
+  }
+  function zoomingNow() {
+    document.body.classList.add('zooming'); clearTimeout(zoomEnd);
+    zoomEnd = setTimeout(() => document.body.classList.remove('zooming'), 200);
+  }
+
+  /* ---------- glide: wheel and pinch set where the view is heading; each frame it eases a share of the way there ---------- */
+  const mo = { px: 0, py: 0, lz: 0, ax: 0, ay: 0, raf: 0, t: 0 };   // still to apply: px/py slide (screen px), lz zoom (log of the factor) around (ax, ay)
+  function kick() { if (!mo.raf) { mo.t = performance.now(); mo.raf = requestAnimationFrame(step); } }
+  function step(now) {
+    const dt = Math.min(0.05, (now - mo.t) / 1000 || 0.016); mo.t = now;
+    const a = 1 - Math.exp(-dt * 13);   // framerate-independent ease-out
+    const dx = mo.px * a, dy = mo.py * a, dz = mo.lz * a;
+    mo.px -= dx; mo.py -= dy; mo.lz -= dz;
+    ztx += dx; zty += dy;
+    if (dz) { zoomAround(Math.exp(dz), mo.ax, mo.ay); zoomingNow(); }
+    if (Math.abs(mo.px) < 0.1 && Math.abs(mo.py) < 0.1 && Math.abs(mo.lz) < 1e-4) {   // close enough: land exactly
+      ztx += mo.px; zty += mo.py; if (mo.lz) zoomAround(Math.exp(mo.lz), mo.ax, mo.ay);
+      mo.px = mo.py = mo.lz = 0; mo.raf = 0;
+    } else mo.raf = requestAnimationFrame(step);
+    applyZoom();
+  }
+
   addEventListener('wheel', e => {
     if (mode !== 'free') return;   // the grid scrolls normally
     e.preventDefault();
     // two fingers moving = slide the view in any direction; pinch (or ⌘ + two fingers) = zoom
     if (!e.ctrlKey && !e.metaKey) {
       const px = e.deltaMode === 1 ? 16 : 1;   // some mice report lines, not pixels
-      ztx -= (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * px;
-      zty -= (e.shiftKey && !e.deltaX ? 0 : e.deltaY) * px;
-      applyZoom();
+      const dx = -(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * px, dy = -(e.shiftKey && !e.deltaX ? 0 : e.deltaY) * px;
+      mo.px += dx; mo.py += dy; kick();
       return;
     }
     const d = clamp(e.deltaY, -40, 40);       // a mouse wheel click is a big jump; keep each step gentle
     const k = e.ctrlKey ? Math.exp(-d * 0.01) : Math.exp(d * 0.003);   // ⌘ + swipe up = closer
-    const ns = clamp(zs * k, 0.08, 4);   // far enough out to see a huge canvas at once
-    // the cards float toward (zoom in) or away from (zoom out) the point under the cursor
-    const P = toStage(e.clientX, e.clientY), g = Math.pow(ns / zs, -SPREAD);
-    sp.ox = P.x + g * (sp.ox - P.x); sp.oy = P.y + g * (sp.oy - P.y); sp.s *= g;
-    ztx = e.clientX - (e.clientX - ztx) * ns / zs;   // zoom around the cursor
-    zty = e.clientY - (e.clientY - zty) * ns / zs;
-    zs = ns;
-    document.body.classList.add('zooming'); clearTimeout(zoomEnd);
-    zoomEnd = setTimeout(() => document.body.classList.remove('zooming'), 200);
-    applyZoom();
-    if (g !== 1) items.forEach(it => { const el = els.get(it.id); if (el && !el.classList.contains('dragging')) place(el, it); });
+    // where the zoom is heading (what is still to apply counts too), kept between 0.08× (far enough out to see a huge canvas at once) and 4×
+    const goal = zs * Math.exp(mo.lz), ng = clamp(goal * k, 0.08, 4);
+    mo.lz += Math.log(ng / goal); mo.ax = e.clientX; mo.ay = e.clientY; zoomingNow(); kick();
   }, { passive: false });
 
   /* ---------- storage (IndexedDB, so images survive reloads) ---------- */
