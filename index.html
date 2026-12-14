@@ -1333,38 +1333,58 @@
     });
   }
 
-  /* ---------- on (re)load: zoom so that everything on the page reaches almost to the window's edges ---------- */
-  let touched = false;   // once you move or zoom yourself, the view is yours
+  /* ---------- on (re)load: zoom so that the whole cloud of cards fills the window, in proportion to its size ----------
+     The cloud's outline is measured as you actually see it: every picture at its real shape, captions included,
+     drawn through the soft lens. The zoom is the smaller of width-fit and height-fit, so the cloud touches the
+     window's sides with the same margin all round on its longer side and sits centred on the other.
+     FIT_MARGIN = the empty border around the cloud, as a share of the window's shorter side (min FIT_MIN px).
+     0.045 ≈ half of the soft blurred edge strip, so the outermost cards stay clear of its heavy part.
+     Smaller (e.g. 0.02) = the cloud reaches closer to the edges; bigger (e.g. 0.08) = more air around it. */
+  const FIT_MARGIN = 0.045, FIT_MIN = 28;
+  let touched = false;   // once you move or zoom yourself, the view is yours: no more refitting
   ['wheel', 'pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, () => { touched = true; }, { capture: true, passive: true }));
-  function contentBox() {   // around every picture and note, in the unzoomed page's pixels
+  function seenBox() {   // the outline of every card on screen, as drawn right now (zoom, lens, captions and all)
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     els.forEach(el => {
-      if (!el.offsetWidth || getComputedStyle(el).display === 'none') return;
-      const x = parseFloat(el.style.left) || 0, y = parseFloat(el.style.top) || 0;
-      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + el.offsetWidth); y1 = Math.max(y1, y + el.offsetHeight);
+      if (!el.isConnected || !el.offsetWidth || getComputedStyle(el).display === 'none') return;
+      const r = el.getBoundingClientRect();
+      x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom);
     });
     return x1 > x0 ? { x0, y0, x1, y1 } : null;
   }
   function fitView() {
     if (mode !== 'free' || touched) return;
+    document.body.classList.add('zooming');   // cards jump straight to their spots while measuring (no sliding)
     resetZoom();
     items.forEach(it => { const el = els.get(it.id); if (el) place(el, it); });
-    const m = Math.max(24, Math.min(innerWidth, innerHeight) * .04);
-    for (let k = 0; k < 4; k++) {   // zooming also shifts the spacing a little, so close in on the answer in a few steps
-      const b = contentBox(); if (!b) return;
-      const want = clamp(Math.min((innerWidth - 2 * m) / (b.x1 - b.x0), (innerHeight - 2 * m) / (b.y1 - b.y0)), 0.08, 2);
-      if (Math.abs(want / zs - 1) < .005) break;
-      zoomAround(want / zs, innerWidth / 2, innerHeight / 2);
+    const W = innerWidth, H = innerHeight, m = Math.max(FIT_MIN, Math.min(W, H) * FIT_MARGIN);
+    // zooming nudges the spacing and the lens a little, so measure, correct, and measure again until it holds
+    for (let k = 0; k < 8; k++) {
+      lensNow();
+      const b = seenBox(); if (!b) break;
+      const want = Math.min((W - 2 * m) / (b.x1 - b.x0), (H - 2 * m) / (b.y1 - b.y0));
+      const f = clamp(zs * want, 0.08, 2) / zs;
+      const dx = W / 2 - (b.x0 + b.x1) / 2, dy = H / 2 - (b.y0 + b.y1) / 2;
+      if (Math.abs(f - 1) < .002 && Math.abs(dx) < .5 && Math.abs(dy) < .5) break;
+      ztx += dx; zty += dy;                       // centre the cloud,
+      if (f !== 1) zoomAround(f, W / 2, H / 2);   // then grow or shrink it around the middle
+      applyZoom();
     }
-    const b = contentBox(); if (!b) return;
-    ztx = innerWidth / 2 - (b.x0 + b.x1) / 2 * zs; zty = innerHeight / 2 - (b.y0 + b.y1) / 2 * zs;
-    applyZoom(); lensSoon();
+    lensNow();
+    zoomingNow();
   }
+  // pictures and videos get their real shape as they arrive, cards get resized: refit each time, until you touch
+  let fitQ = 0;
+  function fitSoon() { if (!touched && mode === 'free' && !fitQ) fitQ = requestAnimationFrame(() => { fitQ = 0; fitView(); }); }
+  const fitRO = new ResizeObserver(() => fitSoon());
   function fitOnLoad() {
     fitView();
-    // pictures get their real height as they arrive: fit again when they are all in (or after a moment)
-    const waiting = [...stage.querySelectorAll('img')].filter(i => !i.complete).map(i => new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }));
-    Promise.race([Promise.all(waiting), new Promise(r => setTimeout(r, 2500))]).then(() => requestAnimationFrame(fitView));
+    els.forEach(el => fitRO.observe(el));
+    new MutationObserver(ms => ms.forEach(r => r.addedNodes.forEach(n => { if (n.classList && n.classList.contains('card') && !n.classList.contains('fan')) { fitRO.observe(n); fitSoon(); } })))
+      .observe(stage, { childList: true });
+    stage.addEventListener('load', fitSoon, true);             // a picture arrived
+    stage.addEventListener('loadedmetadata', fitSoon, true);   // a video knows its shape
+    addEventListener('resize', fitSoon);
   }
 
   /* ---------- load ---------- */
