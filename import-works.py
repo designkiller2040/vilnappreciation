@@ -12,7 +12,7 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 data = json.loads(Path(sys.argv[1]).read_text())
 items = data["items"] if isinstance(data, dict) else data
-keep = ("id", "kind", "tag", "name", "title", "text", "src", "x", "y", "z", "t", "c", "ar", "w", "h", "in")
+keep = ("id", "kind", "tag", "name", "title", "text", "src", "x", "y", "z", "t", "c", "ar", "w", "h", "in", "bw")
 out = []
 for it in items:
     du = it.pop("dataUrl", None)
