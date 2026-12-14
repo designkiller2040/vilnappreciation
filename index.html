@@ -130,7 +130,15 @@
   .card.fan.dragging{z-index:99990 !important;transition:opacity .3s}
   .card.fan.gone{opacity:0;transform:scale(.4)}
   .card.fan .note{width:100%;max-height:none}
-  body.spreading .card:not(.fan):not(.spread){opacity:.25}
+  /* an open folder frosts everything else: one glass sheet inside the stage, under the spread pictures and the
+     folder itself, over every other card. It lives in the stage's own layer, so the blended menu/logo/tools are untouched */
+  #frost{position:fixed;inset:0;z-index:99970;pointer-events:none;opacity:0;visibility:hidden;
+    background:color-mix(in srgb,var(--bg) 38%,transparent);
+    -webkit-backdrop-filter:blur(var(--fb,14px)) saturate(1.2);backdrop-filter:blur(var(--fb,14px)) saturate(1.2);
+    transition:opacity .35s ease,visibility 0s linear .35s}
+  html[data-mode="free"] #frost{position:absolute}
+  body.spreading #frost{opacity:1;visibility:visible;transition:opacity .35s ease,visibility 0s}
+  body.spreading .card.spread{z-index:99975 !important}
   @media (max-width:900px), (hover:none){
     #add{display:grid}
     nav{grid-template-columns:1fr;justify-items:center;row-gap:8px}
@@ -242,7 +250,18 @@
   const spreadX = v => sp.s * (v + AX) + sp.ox - AX, spreadY = v => sp.s * (v + AY) + sp.oy - AY;
   const unspreadX = v => (v + AX - sp.ox) / sp.s - AX, unspreadY = v => (v + AY - sp.oy) / sp.s - AY;
   const toStage = (cx, cy) => ({ x: (cx - ztx) / zs, y: (cy - zty) / zs });   // screen point → point on the unzoomed page
-  function applyZoom() { stage.style.transform = zs === 1 && !ztx && !zty ? '' : `translate(${ztx}px,${zty}px) scale(${zs})`; }
+  function applyZoom() { stage.style.transform = zs === 1 && !ztx && !zty ? '' : `translate(${ztx}px,${zty}px) scale(${zs})`; if (frost.parentNode) placeFrost(); }
+  // the frosted sheet behind an open folder: on the free canvas it covers just the screen (plus a margin), in the
+  // stage's own pixels, and its blur is divided by the zoom so it always looks the same on screen
+  const frost = document.createElement('div'); frost.id = 'frost';
+  function placeFrost() {
+    if (frost.parentNode !== stage) stage.append(frost);
+    if (mode !== 'free') { frost.style.cssText = ''; return; }
+    const m = 200, a = toStage(-m, -m), b = toStage(innerWidth + m, innerHeight + m);
+    frost.style.left = a.x + 'px'; frost.style.top = a.y + 'px';
+    frost.style.width = b.x - a.x + 'px'; frost.style.height = b.y - a.y + 'px';
+    frost.style.setProperty('--fb', 14 / zs + 'px');
+  }
   function resetZoom() { zs = 1; ztx = zty = 0; sp.s = 1; sp.ox = sp.oy = 0; mo.px = mo.py = mo.lz = 0; applyZoom(); }
   // zoom by k around a screen point; the cards float toward (zoom in) or away from (zoom out) that point
   function zoomAround(k, cx, cy) {
@@ -752,6 +771,7 @@
     if (spreadF) endSpread(true);
     const fel = els.get(f.id); if (!fel) return;
     spreadF = f; fans = [];
+    placeFrost();
     fel.classList.add('spread'); document.body.classList.add('spreading');
     const kids = kidsOf(f), free = mode === 'free';
     const w = free ? (f.w || CW) : CW, maxH = free ? Infinity : 130;   // free canvas: whole picture, any height
@@ -1146,7 +1166,7 @@
     if (undoShuffle()) e.preventDefault();
   });
   showUndo();
-  addEventListener('resize', layout);
+  addEventListener('resize', () => { layout(); if (frost.parentNode) placeFrost(); });
   document.getElementById('clear').addEventListener('click', () => { filter = null; refresh(); });
   const fileIn = document.getElementById('file');
   document.getElementById('add').addEventListener('click', () => fileIn.click());
