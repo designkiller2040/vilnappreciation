@@ -29,9 +29,13 @@
   footer{position:fixed;left:0;right:0;bottom:0;z-index:100000;display:flex;flex-direction:column;align-items:center;padding:18px 0 16px;pointer-events:none}
   /* menu, logo and small texts: white + difference blend = they invert whatever is underneath */
   nav,footer,#tools{mix-blend-mode:difference;--ink:#e2e2e2;--muted:#646464}   /* #e2e2e2 on #f1f1f1 → #0f0f0f */
+  /* keep the menu, logo and tools visible while zooming: the canvas and the blended texts each always sit on their own
+     layer, so the browser never regroups them mid-zoom (that made the texts blend against an empty layer and vanish) */
+  nav,footer,#tools,#add{will-change:transform}
   footer img{filter:invert(1) brightness(.886);width:55px;height:auto;display:block;user-select:none;-webkit-user-drag:none}
   #stage{position:absolute;top:0;left:0;width:100%;transform-origin:0 0}
-  html[data-mode="free"] #stage{position:fixed;inset:0;height:auto !important}
+  html[data-mode="free"] #stage{position:fixed;inset:0;height:auto !important;will-change:transform}
+  body.zooming .card{transition:opacity .3s,filter .3s}   /* while zooming the cards follow at once instead of sliding */
   .card{position:absolute;width:90px;margin:0;transition:opacity .3s,filter .3s,left .5s cubic-bezier(.2,.8,.2,1),top .5s cubic-bezier(.2,.8,.2,1);cursor:default;user-select:none;animation:pop .3s both}
   html[data-mode="free"] .card{cursor:grab;touch-action:none}
   .booting .card{transition:none !important;animation:none !important}
@@ -196,7 +200,7 @@
   const kidsOf = f => [...inside.values()].filter(k => k.in === f.id).sort((a, b) => (a.t || 0) - (b.t || 0));
 
   /* ---------- view (freedom view): two fingers slide it any direction; pinch zooms ---------- */
-  let zs = 1, ztx = 0, zty = 0;
+  let zs = 1, ztx = 0, zty = 0, zoomEnd = 0;
   // zoom spacing: zooming in draws the cards a little closer together, zooming out spreads them a little apart.
   // sp maps a card's own spot to where it is shown: shown = sp.s * spot + sp.o (sp.s ends up = zs^-SPREAD)
   const SPREAD = 0.2, AX = 45, AY = 50;   // AX/AY: the point of a card that moves (roughly its middle)
@@ -226,6 +230,8 @@
     ztx = e.clientX - (e.clientX - ztx) * ns / zs;   // zoom around the cursor
     zty = e.clientY - (e.clientY - zty) * ns / zs;
     zs = ns;
+    document.body.classList.add('zooming'); clearTimeout(zoomEnd);
+    zoomEnd = setTimeout(() => document.body.classList.remove('zooming'), 200);
     applyZoom();
     if (g !== 1) items.forEach(it => { const el = els.get(it.id); if (el && !el.classList.contains('dragging')) place(el, it); });
   }, { passive: false });
