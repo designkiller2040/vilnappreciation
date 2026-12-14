@@ -46,6 +46,10 @@
   .card.dragging{transition:opacity .3s,filter .3s;cursor:grabbing;z-index:99990 !important}
   .card img,.card video{display:block;width:100%;height:auto;max-height:130px;object-fit:cover;pointer-events:none}
   .card video{background:#000}
+  /* a video that is still on its way: its first frame (saved from last time) or a soft pulse, never a dead black box */
+  .card .vload{position:absolute;left:0;top:0;right:0;bottom:24px;display:flex;align-items:center;justify-content:center;pointer-events:none;font-size:9px;color:#888;opacity:0;transition:opacity .3s}
+  .card.v-wait .vload{opacity:1;animation:vpulse 1.4s ease-in-out infinite}
+  @keyframes vpulse{50%{opacity:.35}}
   /* videos: play silently on a loop; the little button turns the sound on */
   .card .snd{position:absolute;left:0;bottom:24px;border:0;cursor:pointer;background:var(--bg);color:var(--ink);font:inherit;font-size:9px;line-height:1;padding:3px 5px;opacity:0;transition:opacity .2s}
   .card:hover .snd,.card:focus-within .snd,.card.sel .snd,.card .snd.on{opacity:1}
@@ -451,10 +455,9 @@
       // a video: plays silently on a loop, like a moving picture; the sound button turns the sound on
       const v = Object.assign(document.createElement('video'), { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'auto' });
       v.setAttribute('muted', ''); v.setAttribute('playsinline', '');   // iPhone only autoplays with these as attributes
-      url = it.src || URL.createObjectURL(it.blob);
-      v.src = url;
       if (it.ar) v.style.aspectRatio = it.ar;
       v.onloadedmetadata = () => { if (!it.ar && v.videoHeight) { it.ar = +(v.videoWidth / v.videoHeight).toFixed(4); v.style.aspectRatio = it.ar; save(it); } fitted(el, it); };
+      url = feed(v, it, el, u => { el._url = u; });
       const snd = Object.assign(document.createElement('button'), { className: 'snd', textContent: 'sound', title: 'sound on / off' });
       snd.addEventListener('click', e => {
         e.stopPropagation();
@@ -463,7 +466,7 @@
       });
       inp = Object.assign(document.createElement('input'), { className: 't', placeholder: it.name || 'untitled', maxLength: 60, value: it.title || '' });
       el.classList.add('is-video');
-      el.append(x, tg, v, snd, bwButton(it, el, v), inp);
+      el.append(x, tg, v, Object.assign(document.createElement('span'), { className: 'vload', textContent: 'loading' }), snd, bwButton(it, el, v), inp);
       inp.addEventListener('input', () => { it.title = inp.value; save(it); });
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
     } else {
@@ -620,6 +623,50 @@
     const el = els.get(it.id); if (el && el._bw) el._bw();
   }
 
+  /* ---------- videos that load every time ---------- */
+  // Safari sometimes cannot play a video straight from the browser's storage (the crossed-out play sign),
+  // and a big file can stall on the way. So: show its first frame while it loads, and if it fails or stalls,
+  // try again: first with a fresh copy of the file in memory, then once more from scratch.
+  const guessType = k => (k.blob && k.blob.type) || (/\.(mov|qt)$/i.test(k.src || k.name || '') ? 'video/quicktime' : /\.webm$/i.test(k.src || '') ? 'video/webm' : 'video/mp4');
+  function feed(v, k, el, onUrl) {
+    let tries = 0, url = null, timer = 0;
+    if (k.poster) v.poster = k.poster;
+    const wait = on => { if (el) el.classList.toggle('v-wait', on); };
+    const set = u => { if (url && url !== u && url.startsWith('blob:')) URL.revokeObjectURL(url); url = u; if (onUrl) onUrl(u); v.src = u; v.load(); const p = v.play(); if (p) p.catch(() => {}); };
+    const watch = () => { clearTimeout(timer); timer = setTimeout(() => { if (v.isConnected && v.readyState < 2) retry(); }, 9000 + tries * 6000); };
+    async function retry() {
+      if (!v.isConnected && tries) return;
+      if (++tries > 3) { wait(false); return; }
+      wait(true);
+      try {
+        if (k.blob) {
+          const buf = await k.blob.arrayBuffer();            // a copy in memory, not tied to the stored file
+          set(URL.createObjectURL(new Blob([buf], { type: guessType(k) })));
+        } else set(k.src + (k.src.includes('?') ? '&' : '?') + 'r=' + Date.now());
+      } catch { set(k.src || URL.createObjectURL(k.blob)); }
+      watch();
+    }
+    v.addEventListener('error', () => setTimeout(retry, 300 * (tries + 1)));
+    v.addEventListener('stalled', watch);
+    v.addEventListener('waiting', watch);
+    v.addEventListener('loadeddata', () => {
+      clearTimeout(timer); wait(false);
+      if (k.poster || !k.blob || !v.videoWidth) return;      // remember the first frame for next time
+      try {
+        const c = document.createElement('canvas'), sc = Math.min(1, 320 / v.videoWidth);
+        c.width = Math.round(v.videoWidth * sc); c.height = Math.round(v.videoHeight * sc);
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        const d = c.toDataURL('image/jpeg', .7);
+        if (d.length > 200) { k.poster = d; save(k); }
+      } catch {}
+    });
+    wait(!k.poster);
+    url = k.src || URL.createObjectURL(k.blob.type ? k.blob : new Blob([k.blob], { type: guessType(k) }));
+    v.src = url;
+    watch();
+    return url;
+  }
+
   /* ---------- folders ---------- */
   const TILT = [[3, -3, 5], [-4, -1, -6], [2, 3, 9]];   // how the pictures under the top one sit: x, y, turn
   // a small picture of a card, for a folder's cover and the open folder
@@ -629,8 +676,12 @@
     const node = k.kind === 'video'
       ? Object.assign(document.createElement('video'), { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'auto', controls: !!big })
       : Object.assign(document.createElement('img'), { alt: '', draggable: false });
-    if (k.kind === 'video') { node.setAttribute('muted', ''); node.setAttribute('playsinline', ''); }
     if (k.bw) node.classList.add('bw');
+    if (k.kind === 'video') {
+      node.setAttribute('muted', ''); node.setAttribute('playsinline', '');
+      if (url) URL.revokeObjectURL(url);
+      return { node, url: feed(node, k, null, null) };
+    }
     node.src = k.src || url;
     if (k.ar) node.style.aspectRatio = k.ar;
     return { node, url };
