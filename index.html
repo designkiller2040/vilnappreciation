@@ -130,6 +130,17 @@
   .card.fan.dragging{z-index:99990 !important;transition:opacity .3s}
   .card.fan.gone{opacity:0;transform:scale(.4)}
   .card.fan .note{width:100%;max-height:none}
+  /* dragging a picture inside an open folder: the bottom edge of the screen is the way out */
+  #outbar{position:fixed;left:0;right:0;bottom:0;height:110px;z-index:100001;pointer-events:none;display:none;
+    align-items:flex-end;justify-content:center;padding-bottom:62px;box-sizing:border-box;
+    font-size:12px;line-height:1;letter-spacing:.08em;text-transform:lowercase;color:var(--ink,#111);
+    background:linear-gradient(to top,color-mix(in srgb,var(--ink,#111) 10%,transparent),transparent);
+    border-top:1px dashed color-mix(in srgb,var(--ink,#111) 25%,transparent);transition:background .2s,border-color .2s}
+  body.fandrag #outbar{display:flex}
+  #outbar span{padding:7px 14px;border-radius:99px;background:color-mix(in srgb,var(--bg,#fff) 80%,transparent);opacity:.7;transition:opacity .2s,transform .2s}
+  #outbar.hot{background:linear-gradient(to top,color-mix(in srgb,var(--ink,#111) 24%,transparent),transparent);border-top-color:color-mix(in srgb,var(--ink,#111) 60%,transparent)}
+  #outbar.hot span{opacity:1;transform:scale(1.06)}
+  .card.fan.leaving{opacity:.55}
   /* an open folder frosts everything else: one glass sheet inside the stage, under the spread pictures and the
      folder itself, over every other card. It lives in the stage's own layer, so the blended menu/logo/tools are untouched */
   #frost{position:fixed;inset:0;z-index:99970;pointer-events:none;opacity:0;visibility:hidden;
@@ -254,6 +265,8 @@
   // the frosted sheet behind an open folder: on the free canvas it covers just the screen (plus a margin), in the
   // stage's own pixels, and its blur is divided by the zoom so it always looks the same on screen
   const frost = document.createElement('div'); frost.id = 'frost';
+  const outbar = document.createElement('div'); outbar.id = 'outbar'; outbar.innerHTML = '<span>drop here to take it out of the folder</span>';
+  document.body.append(outbar);
   function placeFrost() {
     if (frost.parentNode !== stage) stage.append(frost);
     if (mode !== 'free') { frost.style.cssText = ''; return; }
@@ -717,6 +730,7 @@
     const el = els.get(k.id);
     if (el) { el.remove(); if (el._url && !k.src) URL.revokeObjectURL(el._url); els.delete(k.id); }
     setPicked(k, false);
+    if (k.in !== f.id) { delete k.fx; delete k.fy; }   // a spot inside another folder means nothing here
     k.in = f.id; items = items.filter(i => i !== k); inside.set(k.id, k); save(k);
   }
   // drop cards onto a picture: the two become a folder (or, onto a folder, they go in it)
@@ -743,7 +757,7 @@
   // take a card out of its folder; it lands next to the folder
   function takeOut(k, quiet, at) {
     const f = items.find(i => i.id === k.in);
-    delete k.in; inside.delete(k.id);
+    delete k.in; delete k.fx; delete k.fy; inside.delete(k.id);
     if (at) Object.assign(k, at);
     else if (f) { k.x = pos(f.x + rnd(0.03, 0.08)); k.y = pos(f.y + rnd(-0.08, 0.08)); }
     k.z = ++zTop;
@@ -764,8 +778,8 @@
   }
 
   // click a folder: everything in it spreads out around it, right on the canvas, until a click somewhere else.
-  // A spread-out picture can be dragged away: it leaves the folder and stays where it's let go (or, held over
-  // another picture for a moment, goes into that one's folder)
+  // A spread-out picture can be moved around freely and stays in the folder; its spot is remembered (it.fx/fy,
+  // from the folder's middle). Only let go at the bottom edge of the screen does it leave the folder, landing there.
   let spreadF = null, fans = [], downOnSpread = null;
   function spreadOut(f) {
     if (spreadF) endSpread(true);
@@ -790,6 +804,7 @@
       const a0 = -Math.PI / 2 + (ring % 2 ? 0 : Math.PI / n);
       for (let i = 0; i < n; i++) spots.push({ x: cx + rx * Math.cos(a0 + i * 2 * Math.PI / n), y: cy + ry * Math.sin(a0 + i * 2 * Math.PI / n) });
     }
+    if (free) kids.forEach((k, i) => { if (isFinite(k.fx) && isFinite(k.fy)) spots[i] = { x: cx + k.fx, y: cy + k.fy }; });
     // near an edge of the screen the whole ring slides in (not each picture on its own, which would pile them up)
     const bx = kids.map((k, i) => ({ l: spots[i].x - w / 2, t: spots[i].y - hOf(k) / 2, r: spots[i].x + w / 2, b: spots[i].y + hOf(k) / 2 }));
     const L = Math.min(...bx.map(q => q.l)), T = Math.min(...bx.map(q => q.t)), R = Math.max(...bx.map(q => q.r)), B = Math.max(...bx.map(q => q.b));
@@ -813,7 +828,7 @@
         fe.classList.remove('gone');
         fe.style.left = left + 'px'; fe.style.top = top + 'px';
       }));
-      if (free) fe.addEventListener('pointerdown', e => dragFan(e, fan, f));
+      if (free) fe.addEventListener('pointerdown', e => dragFan(e, fan, f, cx, cy));
     });
   }
   function endSpread(now) {
@@ -831,46 +846,46 @@
     });
     spreadF = null; fans = [];
   }
-  function dragFan(e, fan, f) {
+  function dragFan(e, fan, f, cx, cy) {
     if (e.button) return;
     e.preventDefault(); e.stopPropagation();
     const { fe, k } = fan, x0 = e.clientX, y0 = e.clientY;
-    let moved = false, over = null, armed = false, armTimer = 0;
+    let moved = false;
     fe.setPointerCapture(e.pointerId);
-    const setOver = t => {
-      if (t === over) return;
-      clearTimeout(armTimer); if (over) over.classList.remove('droptarget');
-      over = t; armed = false;
-      if (t) armTimer = setTimeout(() => { armed = true; t.classList.add('droptarget'); }, 450);
-    };
+    const EXIT = 110;   // the bottom strip of the screen (same as #outbar)
+    const atExit = ev => ev.clientY > innerHeight - EXIT;
     const overFolder = ev => { const r = els.get(f.id)?.getBoundingClientRect(); return r && ev.clientX > r.left && ev.clientX < r.right && ev.clientY > r.top && ev.clientY < r.bottom; };
     const move = ev => {
-      if (!moved && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 6) { moved = true; fe.classList.add('dragging'); }
+      if (!moved && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 6) { moved = true; fe.classList.add('dragging'); document.body.classList.add('fandrag'); }
       if (!moved) return;
       fe.style.left = fan.left + (ev.clientX - x0) / zs + 'px'; fe.style.top = fan.top + (ev.clientY - y0) / zs + 'px';
-      const t = overFolder(ev) ? null : document.elementsFromPoint(ev.clientX, ev.clientY).find(n => n.classList?.contains('card') && !n.classList.contains('fan') && n !== els.get(f.id));
-      const ti = t && items.find(i => els.get(i.id) === t);
-      setOver(ti && ti.kind !== 'note' ? t : null);
+      const hot = atExit(ev);
+      outbar.classList.toggle('hot', hot); fe.classList.toggle('leaving', hot);
     };
     const up = ev => {
       fe.removeEventListener('pointermove', move); fe.removeEventListener('pointerup', up); fe.removeEventListener('pointercancel', up);
-      fe.classList.remove('dragging');
-      const target = ev.type === 'pointerup' && armed && over ? items.find(i => els.get(i.id) === over) : null;
-      clearTimeout(armTimer); if (over) over.classList.remove('droptarget');
+      fe.classList.remove('dragging', 'leaving'); document.body.classList.remove('fandrag'); outbar.classList.remove('hot');
       if (!moved) return;
       if (ev.type !== 'pointerup' || overFolder(ev)) {   // let go on the pile (or lost): it slides back to its place
         fe.style.left = fan.left + 'px'; fe.style.top = fan.top + 'px';
         return;
       }
-      // out of the folder: a card of its own, right where it was let go
-      const left = parseFloat(fe.style.left), top = parseFloat(fe.style.top), W = innerWidth;
+      const left = parseFloat(fe.style.left), top = parseFloat(fe.style.top);
+      if (!atExit(ev)) {   // still inside the folder: it just stays where it was put
+        fan.left = left; fan.top = top;
+        k.fx = Math.round(left + fe.offsetWidth / 2 - cx); k.fy = Math.round(top + fe.offsetHeight / 2 - cy);
+        stage.append(fe);   // the one just moved sits on top of the others
+        save(k);
+        return;
+      }
+      // dropped at the bottom edge: out of the folder, a card of its own right where it was let go
+      const W = innerWidth;
       fans = fans.filter(x => x !== fan); fe.remove(); if (fan.url) URL.revokeObjectURL(fan.url);
       takeOut(k, false, {
         x: pos((unspreadX(left) - PAD) / Math.max(1, W - 2 * PAD - CW)),
         y: pos((unspreadY(top) - TOP) / span(CARDH))
       });
       if (!items.includes(f)) endSpread(true);   // only one was left: the folder is gone
-      if (target) fold([k], target);
       refresh();
     };
     fe.addEventListener('pointermove', move); fe.addEventListener('pointerup', up); fe.addEventListener('pointercancel', up);
