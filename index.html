@@ -37,6 +37,18 @@
   nav,footer,#tools,#add{will-change:transform}
   footer img{filter:invert(1) brightness(.886);width:55px;height:auto;display:block;user-select:none;-webkit-user-drag:none}
   #stage{position:absolute;top:0;left:0;width:100%;transform-origin:0 0}
+  /* soft edges of the freedom view: a light vignette, plus a little blur right at the borders. Over the pictures,
+     under the menu; never catches the mouse. The "lens" button turns it off together with the curved glass. */
+  #vignette,#edgeblur i{position:fixed;pointer-events:none;display:none;z-index:99995}
+  html[data-mode="free"][data-lens="on"] #vignette,html[data-mode="free"][data-lens="on"] #edgeblur i{display:block}
+  #vignette{inset:0;--v:rgba(0,0,0,.14);background:radial-gradient(ellipse farthest-corner at 50% 50%,transparent 52%,var(--v) 100%)}
+  html[data-bg="black"] #vignette{--v:rgba(0,0,0,.6)}
+  #edgeblur i{--b:clamp(40px,9vmin,110px);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+    -webkit-mask-image:linear-gradient(var(--to),#000 10%,transparent);mask-image:linear-gradient(var(--to),#000 10%,transparent)}
+  #edgeblur .t{--to:to bottom;top:0;left:0;right:0;height:var(--b)}
+  #edgeblur .b{--to:to top;bottom:0;left:0;right:0;height:var(--b)}
+  #edgeblur .l{--to:to right;top:0;bottom:0;left:0;width:var(--b)}
+  #edgeblur .r{--to:to left;top:0;bottom:0;right:0;width:var(--b)}
   html[data-mode="free"] #stage{position:fixed;inset:0;height:auto !important;will-change:transform}
   body.zooming .card{transition:opacity .3s,filter .3s}   /* while zooming the cards follow at once instead of sliding */
   .card{position:absolute;width:90px;margin:0;transition:opacity .3s,filter .3s,left .5s cubic-bezier(.2,.8,.2,1),top .5s cubic-bezier(.2,.8,.2,1);cursor:default;user-select:none;animation:pop .3s both}
@@ -184,6 +196,8 @@
 <footer><img src="images/logo.svg" alt="logo" draggable="false"></footer>
 
 <div id="stage"></div>
+<div id="vignette"></div>
+<div id="edgeblur"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
 <div id="marquee"></div>
 <div id="veil"></div>
 <div id="editor"><textarea spellcheck="true" placeholder=""></textarea><button class="ex" title="bigger / smaller" aria-label="bigger or smaller"><svg viewBox="0 0 18 18" fill="none" stroke="#3d3b3b" stroke-width="1.4"><path d="M1 5V1h4M13 1h4v4M17 13v4h-4M5 17H1v-4"/></svg></button></div>
@@ -298,7 +312,8 @@
   let lensOn = LENS > 0 && pref('lens') !== 'off'; var lensQ = 0;
   const lensSize = new WeakMap();   // each card's own width/height (cached; a ResizeObserver keeps it fresh)
   const lensRO = new ResizeObserver(es => { es.forEach(e => lensSize.set(e.target, [e.target.offsetWidth, e.target.offsetHeight])); lensSoon(); });
-  function lensSoon() { if (!lensQ) lensQ = requestAnimationFrame(lensNow); }
+  function lensSoon() { document.documentElement.dataset.lens = lensOn ? 'on' : 'off'; if (!lensQ) lensQ = requestAnimationFrame(lensNow); }
+  document.documentElement.dataset.lens = lensOn ? 'on' : 'off';
   function lensNow() {
     lensQ = 0;
     const on = lensOn && mode === 'free', W = innerWidth, H = innerHeight, hw = W / 2, hh = H / 2;
@@ -1318,6 +1333,40 @@
     });
   }
 
+  /* ---------- on (re)load: zoom so that everything on the page reaches almost to the window's edges ---------- */
+  let touched = false;   // once you move or zoom yourself, the view is yours
+  ['wheel', 'pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, () => { touched = true; }, { capture: true, passive: true }));
+  function contentBox() {   // around every picture and note, in the unzoomed page's pixels
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    els.forEach(el => {
+      if (!el.offsetWidth || getComputedStyle(el).display === 'none') return;
+      const x = parseFloat(el.style.left) || 0, y = parseFloat(el.style.top) || 0;
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + el.offsetWidth); y1 = Math.max(y1, y + el.offsetHeight);
+    });
+    return x1 > x0 ? { x0, y0, x1, y1 } : null;
+  }
+  function fitView() {
+    if (mode !== 'free' || touched) return;
+    resetZoom();
+    items.forEach(it => { const el = els.get(it.id); if (el) place(el, it); });
+    const m = Math.max(24, Math.min(innerWidth, innerHeight) * .04);
+    for (let k = 0; k < 4; k++) {   // zooming also shifts the spacing a little, so close in on the answer in a few steps
+      const b = contentBox(); if (!b) return;
+      const want = clamp(Math.min((innerWidth - 2 * m) / (b.x1 - b.x0), (innerHeight - 2 * m) / (b.y1 - b.y0)), 0.08, 2);
+      if (Math.abs(want / zs - 1) < .005) break;
+      zoomAround(want / zs, innerWidth / 2, innerHeight / 2);
+    }
+    const b = contentBox(); if (!b) return;
+    ztx = innerWidth / 2 - (b.x0 + b.x1) / 2 * zs; zty = innerHeight / 2 - (b.y0 + b.y1) / 2 * zs;
+    applyZoom(); lensSoon();
+  }
+  function fitOnLoad() {
+    fitView();
+    // pictures get their real height as they arrive: fit again when they are all in (or after a moment)
+    const waiting = [...stage.querySelectorAll('img')].filter(i => !i.complete).map(i => new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }));
+    Promise.race([Promise.all(waiting), new Promise(r => setTimeout(r, 2500))]).then(() => requestAnimationFrame(fitView));
+  }
+
   /* ---------- load ---------- */
   dbp.then(() => tx('readonly', s => s.getAll())).then(all => {
     items = all || [];
@@ -1329,7 +1378,7 @@
     items.forEach(it => { zTop = Math.max(zTop, it.z || 1); makeCard(it); });
     if (!mergeWorks()) seed();
     refresh();
-  }).catch(() => { if (!mergeWorks()) seed(); refresh(); }).finally(() => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('booting'))));
+  }).catch(() => { if (!mergeWorks()) seed(); refresh(); }).then(() => requestAnimationFrame(fitOnLoad)).finally(() => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('booting'))));
 })();
 </script>
 </body>
