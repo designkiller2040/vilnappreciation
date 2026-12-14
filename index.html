@@ -44,8 +44,9 @@
   .booting .card{transition:none !important;animation:none !important}
   @keyframes pop{from{opacity:0}}
   .card.dragging{transition:opacity .3s,filter .3s;cursor:grabbing;z-index:99990 !important}
-  .card img,.card video{display:block;width:100%;height:auto;max-height:130px;object-fit:cover;pointer-events:none}
-  .card video{background:#000}
+  /* a picture is never cut: in organize it fits inside its little box whole (a very tall one shows narrow, a very wide one short) */
+  .card img,.card video{display:block;width:100%;height:auto;max-height:130px;object-fit:contain;pointer-events:none}
+  .card.v-wait video{background:#000}
   /* a video that is still on its way: its first frame (saved from last time) or a soft pulse, never a dead black box */
   .card .vload{position:absolute;left:0;top:0;right:0;bottom:24px;display:flex;align-items:center;justify-content:center;pointer-events:none;font-size:9px;color:#888;opacity:0;transition:opacity .3s}
   .card.v-wait .vload{opacity:1;animation:vpulse 1.4s ease-in-out infinite}
@@ -66,7 +67,8 @@
   .card .tg{left:0}
   /* resize: drag the little corner (freedom view) */
   html[data-mode="free"] .card{width:var(--w,90px)}
-  html[data-mode="free"] .card img,html[data-mode="free"] .card video,html[data-mode="free"] .card .media{max-height:calc(var(--w,90px) * 1.4445)}
+  /* on the free canvas a picture keeps its whole real shape, however tall: no height limit, so nothing is cut off */
+  html[data-mode="free"] .card img,html[data-mode="free"] .card video,html[data-mode="free"] .card .media{max-height:none}
   html[data-mode="free"] .card .note{width:100%;height:var(--h,auto);max-height:var(--h,120px)}
   .card .rs{display:none;position:absolute;right:-5px;bottom:-5px;width:14px;height:14px;padding:0;border:0;background:none;cursor:nwse-resize;opacity:0;transition:opacity .2s;touch-action:none}
   .card .rs::after{content:"";position:absolute;right:4px;bottom:4px;width:6px;height:6px;border-right:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink)}
@@ -117,7 +119,7 @@
   .card.droptarget{outline:2px solid var(--ink);outline-offset:6px}
   .card .stack{position:relative}
   .card .stack .ly{position:absolute;inset:0;transform:translate(var(--lx),var(--ly)) rotate(var(--lr));transition:transform .25s cubic-bezier(.2,.8,.2,1);box-shadow:0 1px 4px rgba(0,0,0,.18)}
-  .card .stack .ly img,.card .stack .ly video{width:100%;height:100%;max-height:none !important;object-fit:cover}
+  .card .stack .ly img,.card .stack .ly video{width:100%;height:100%;max-height:none !important;object-fit:contain}
   .card .stack .ly .note{width:100%;height:100%;max-height:none}
   .card .stack .top{position:relative;box-shadow:0 1px 4px rgba(0,0,0,.22)}
   .card .stack .top .note{width:100%;height:auto;max-height:inherit}
@@ -752,7 +754,7 @@
     spreadF = f; fans = [];
     fel.classList.add('spread'); document.body.classList.add('spreading');
     const kids = kidsOf(f), free = mode === 'free';
-    const w = free ? (f.w || CW) : CW, maxH = free ? w * 1.4445 : 130;
+    const w = free ? (f.w || CW) : CW, maxH = free ? Infinity : 130;   // free canvas: whole picture, any height
     const hOf = k => k.kind === 'note' ? Math.min(maxH, 60) : Math.min(maxH, w / (k.ar || 1));
     const box = fel.querySelector('.stack') || fel;
     const cx = fel.offsetLeft + fel.offsetWidth / 2, cy = fel.offsetTop + box.offsetHeight / 2;
@@ -782,7 +784,7 @@
       fe.style.left = cx - w / 2 + 'px'; fe.style.top = cy - h / 2 + 'px';
       fe.classList.add('gone');
       const th = thumb(k, false);
-      if (k.kind !== 'note') th.node.style.maxHeight = maxH + 'px';
+      if (k.kind !== 'note' && isFinite(maxH)) th.node.style.maxHeight = maxH + 'px';
       fe.append(th.node);
       stage.append(fe);
       const fan = { k, fe, url: th.url, left, top };
