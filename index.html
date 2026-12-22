@@ -103,9 +103,6 @@
   #tools button:hover,#tools button.on{color:var(--ink)}
   #tools button.on{text-decoration:underline;text-underline-offset:4px}
   #tools [hidden]{display:none}
-  #shuffle-wrap{display:none;align-items:center;gap:8px}
-  html[data-mode="free"] #shuffle-wrap{display:inline-flex}
-  #tools #shuffle.ask{color:var(--ink)}
   #veil{position:fixed;inset:12px;z-index:99998;border:1px dashed var(--ink);pointer-events:none;opacity:0;transition:opacity .15s}
   body.filedrag #veil{opacity:1}
 
@@ -177,8 +174,53 @@
     .card .rs::after{right:9px;bottom:9px;width:8px;height:8px}
     .card .snd{padding:8px 10px;font-size:11px;bottom:28px}
   }
+
+  /* ---------- touch: the canvas is moved by our own gestures, so the browser must not scroll or zoom the page itself ---------- */
+  html{-webkit-tap-highlight-color:transparent}
+  html[data-mode="free"],html[data-mode="free"] body,html[data-mode="free"] #stage{touch-action:none;overscroll-behavior:none}
+  .card{-webkit-user-select:none;-webkit-touch-callout:none}
+  .card .t{-webkit-user-select:text}
+  #cardbar{display:none}
+
+  /* ---------- phones: menu along the top, tools along the bottom, pictures in between ---------- */
+  html[data-small]{--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+  html[data-small] nav{top:0;transform:none;display:flex;justify-content:space-between;align-items:center;height:calc(52px + env(safe-area-inset-top,0px));
+    padding:env(safe-area-inset-top,0px) calc(8px + var(--sr)) 0 calc(8px + var(--sl))}
+  html[data-small] nav .mid{gap:2px;align-items:center}
+  html[data-small] .tab,html[data-small] #freedom{padding:14px 8px;font-size:15px;white-space:nowrap}
+  html[data-small] #freedom:hover{text-decoration:none}   /* a tap leaves :hover stuck */
+  html[data-small] #clear{width:24px;padding:14px 0}
+  html[data-small] footer{padding:0 0 calc(20px + var(--sb))}
+  html[data-small] footer img{pointer-events:auto;cursor:pointer;width:51px}
+  html[data-small] #tools{left:calc(8px + var(--sl));bottom:calc(8px + var(--sb));flex-direction:row;gap:0}
+  html[data-small] #tools button{padding:14px 7px;font-size:13px}
+  html[data-small] #add{right:calc(14px + var(--sr));bottom:calc(8px + var(--sb))}
+  @media (max-width:350px){html[data-small] #tools button{padding:14px 5px} html[data-small] footer img{margin-left:18px}}
+  html[data-small] #edgeblur i{--b:18px}
+  /* the grid scrolls under the menu and the tools: plain strips keep them readable */
+  html[data-small][data-mode="grid"] body::before,html[data-small][data-mode="grid"] body::after{content:"";position:fixed;left:0;right:0;z-index:99990;pointer-events:none;will-change:transform}
+  html[data-small][data-mode="grid"] body::before{top:0;height:calc(60px + env(safe-area-inset-top,0px));background:linear-gradient(var(--bg) 80%,transparent)}
+  html[data-small][data-mode="grid"] body::after{bottom:0;height:calc(72px + var(--sb));background:linear-gradient(to top,var(--bg) 80%,transparent)}
+  html[data-small][data-mode="grid"] .card{width:var(--gw,160px)}
+  html[data-small][data-mode="grid"] .card:not(.fan) :is(img,video){max-height:none}
+  html[data-small][data-mode="grid"] .card:not(.fan) .note{width:100%;max-height:220px;font-size:13px;padding:10px}
+  html[data-small][data-mode="grid"] .card .t{font-size:13px}
+  /* a tapped card is outlined and its buttons sit in a bar at thumb height, always full size however far out you are */
+  html[data-small] .card :is(.x,.tg,.snd,.bwb,.rs){display:none !important}
+  html[data-small] .card .t{pointer-events:none}
+  html[data-small] .card.sel{outline:1.5px solid var(--ink);outline-offset:5px}
+  html[data-small] body.has-sel :is(#tools,footer,#add){visibility:hidden}
+  html[data-small] body.has-sel #cardbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:100002;justify-content:space-around;overflow-x:auto;
+    background:var(--bg);border-top:1px solid color-mix(in srgb,var(--ink) 18%,transparent);padding:4px calc(6px + var(--sr)) calc(4px + var(--sb)) calc(6px + var(--sl))}
+  #cardbar button{flex:none;min-width:36px;height:52px;padding:0 7px;border:0;background:none;color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+  #cardbar button.big{font-size:21px}
+  #cardbar button.ask{text-decoration:underline;text-underline-offset:4px}
 </style>
-<script>try { if (localStorage.getItem('pref-bg') === 'black') document.documentElement.dataset.bg = 'black'; } catch {}   // before first paint, so no grey flash</script>
+<script>try { if (localStorage.getItem('pref-bg') === 'black') document.documentElement.dataset.bg = 'black'; } catch {}   // before first paint, so no grey flash
+// phones (also held sideways) get their own layout: html[data-small]. Computers and tablets never do.
+const SMALL = matchMedia('(pointer:coarse) and (max-width:700px), (pointer:coarse) and (max-height:500px)');
+const setSmall = () => document.documentElement.toggleAttribute('data-small', SMALL.matches);
+setSmall(); SMALL.addEventListener('change', setSmall);</script>
 </head>
 <body>
 
@@ -201,11 +243,9 @@
 <div id="marquee"></div>
 <div id="veil"></div>
 <div id="editor"><textarea spellcheck="true" placeholder=""></textarea><button class="ex" title="bigger / smaller" aria-label="bigger or smaller"><svg viewBox="0 0 18 18" fill="none" stroke="#3d3b3b" stroke-width="1.4"><path d="M1 5V1h4M13 1h4v4M17 13v4h-4M5 17H1v-4"/></svg></button></div>
+<div id="cardbar" role="toolbar" aria-label="this picture"></div>
 <div id="tools">
-  <button id="sort-added" title="newest added first">date added</button>
-  <button id="sort-created" title="by the date in the picture's metadata" hidden>date created</button>
   <button id="export" title="save all pictures and notes on this page as a file">export</button>
-  <span id="shuffle-wrap"><button id="unshuffle" title="put every picture back where it was before the last shuffle" hidden>undo shuffle</button><button id="shuffle" title="scatter everything again (click twice)">shuffle</button></span>
   <button id="bg-black" title="black background (click again for grey)">black</button>
   <button id="lens" title="soft curved-glass look at the screen edges (click to turn off / on)">lens</button>
 </div>
@@ -254,14 +294,17 @@
     const { C, Lu, Ll } = zones(h), v = y * (Lu + Ll);
     return v <= Lu ? TOP + v : C + BAND / 2 + (v - Lu);
   }
-  const span = h => Math.max(1, innerHeight - TOP - BOT - h);   // free mode: a card can go anywhere, also over the menu
+  // a card's spot is a share of the window. On a phone that would squash an arrangement made on a computer into a pile,
+  // so there the canvas keeps a computer window's size and the view zooms to fit it
+  const small = () => SMALL.matches;
+  const canvasW = () => small() ? 1440 : innerWidth, canvasH = () => small() ? 800 : innerHeight;
+  const span = h => Math.max(1, canvasH() - TOP - BOT - h);   // free mode: a card can go anywhere, also over the menu
   setTop();
   const stage = document.getElementById('stage');
   const tabs = [...document.querySelectorAll('.tab')];
-  let items = [], filter = null, zTop = 1, mode = 'free', sortBy = 'added';
+  let items = [], filter = null, zTop = 1, mode = 'free';
   const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem('pref-' + k); localStorage.setItem('pref-' + k, v); } catch {} };
   if (pref('mode') === 'grid') mode = 'grid';
-  if (pref('sort') === 'created') sortBy = 'created';
   document.documentElement.dataset.mode = mode;
   const els = new Map();
   const inside = new Map();   // cards tucked inside a folder (it.in = the folder's id): not on the canvas
@@ -350,11 +393,11 @@
   }
 
   /* ---------- glide: wheel and pinch set where the view is heading; each frame it eases a share of the way there ---------- */
-  const mo = { px: 0, py: 0, lz: 0, ax: 0, ay: 0, raf: 0, t: 0 };   // still to apply: px/py slide (screen px), lz zoom (log of the factor) around (ax, ay)
+  const mo = { px: 0, py: 0, lz: 0, ax: 0, ay: 0, raf: 0, t: 0, rate: 13 };   // still to apply: px/py slide (screen px), lz zoom (log of the factor) around (ax, ay)
   function kick() { if (!mo.raf) { mo.t = performance.now(); mo.raf = requestAnimationFrame(step); } }
   function step(now) {
     const dt = Math.min(0.05, (now - mo.t) / 1000 || 0.016); mo.t = now;
-    const a = 1 - Math.exp(-dt * 13);   // framerate-independent ease-out
+    const a = 1 - Math.exp(-dt * mo.rate);   // framerate-independent ease-out
     const dx = mo.px * a, dy = mo.py * a, dz = mo.lz * a;
     mo.px -= dx; mo.py -= dy; mo.lz -= dz;
     ztx += dx; zty += dy;
@@ -368,7 +411,7 @@
 
   addEventListener('wheel', e => {
     if (mode !== 'free') return;   // the grid scrolls normally
-    e.preventDefault();
+    e.preventDefault(); mo.rate = 13;
     // two fingers moving = slide the view in any direction; pinch (or ⌘ + two fingers) = zoom
     if (!e.ctrlKey && !e.metaKey) {
       const px = e.deltaMode === 1 ? 16 : 1;   // some mice report lines, not pixels
@@ -412,6 +455,7 @@
 
   // best-candidate scatter: pick the free-est spot so cards overlap as little as possible
   function spot(others) {
+    if (small() && mode === 'free') return spotInView(others);
     const W = Math.max(1, innerWidth - 2 * PAD - CW), H = Math.max(1, innerHeight - TOP - BOT - EST_H);
     const C = innerHeight / 2;
     let best = { x: Math.random(), y: 0 }, bd = -1;
@@ -424,6 +468,25 @@
       if (d > bd) { bd = d; best = c; }
     }
     return best;
+  }
+
+  // phones: a new picture lands in the part of the canvas you are looking at, on its emptiest spot
+  function spotInView(others) {
+    const c = clearArea(), w = CW * zs, h = EST_H * zs;
+    let best = null, bd = -1;
+    for (let k = 0; k < 120; k++) {
+      const p = toStage(c.l + Math.random() * Math.max(0, c.r - c.l - w), c.t + Math.random() * Math.max(0, c.b - c.t - h));
+      let d = Infinity;
+      for (const o of others) { const el = els.get(o.id); if (el) d = Math.min(d, Math.max(Math.abs(p.x - parseFloat(el.style.left)) / CW, Math.abs(p.y - parseFloat(el.style.top)) / EST_H)); }
+      if (d > bd) { bd = d; best = p; }
+    }
+    return { x: pos((unspreadX(best.x) - PAD) / Math.max(1, canvasW() - 2 * PAD - CW)), y: pos((unspreadY(best.y) - TOP) / span(CARDH)) };
+  }
+  // the part of the screen the menu and tools leave free
+  function clearArea() {
+    const W = innerWidth, H = innerHeight;
+    if (!small()) return { l: 0, t: 0, r: W, b: H };
+    return { l: 0, t: document.querySelector('nav').offsetHeight, r: W, b: document.getElementById('tools').offsetTop };
   }
 
   // a picture or video just found its real size: in the grid the rows above the menu depend on it
@@ -441,7 +504,7 @@
       el.style.left = it._gx + 'px'; el.style.top = it._gy + 'px';
       return;
     }
-    const W = innerWidth, H = innerHeight, h = CARDH;
+    const W = canvasW(), h = CARDH;
     el.style.left = spreadX(PAD + it.x * Math.max(0, W - 2 * PAD - CW)) + 'px';
     el.style.top = spreadY(TOP + it.y * span(h)) + 'px';
   }
@@ -458,11 +521,11 @@
   function layout() {
     setTop(); setGridPad();
     if (mode === 'free') { stage.style.height = ''; items.forEach(it => place(els.get(it.id), it)); return; }
+    if (small()) return layoutSmall();
     const W = innerWidth, GAPX = W < 700 ? 24 : 60, pitchX = CW + GAPX, pitchY = 190;
     const cols = Math.max(1, Math.floor((W - 2 * PAD + GAPX) / pitchX));
     const left0 = (W - (cols * pitchX - GAPX)) / 2;
-    const key = it => sortBy === 'created' ? (it.c || 0) : (it.t || 0);
-    const sorted = [...items].sort((a, b) => key(b) - key(a) || (b.t || 0) - (a.t || 0));
+    const sorted = [...items].sort((a, b) => (b.t || 0) - (a.t || 0));
     const vis = sorted.filter(i => !filter || i.tag === filter);
     // the tabs row stays in the middle of the screen: rows above it and below it, SAFE clear space on both sides
     const rows = Math.ceil(vis.length / cols), CARDMAX = 156, C = innerHeight / 2;
@@ -487,6 +550,22 @@
     stage.style.height = Math.max(innerHeight, (rows > upper ? lowerY0 + (rows - upper - 1) * pitchY + CARDMAX : 0) + BOT) + 'px';
   }
 
+  // phones: big pictures in two columns (more when held sideways), newest first, each going under the shorter column
+  function layoutSmall() {
+    const W = document.documentElement.clientWidth, side = 16, gap = 16, cols = Math.max(2, Math.round((W - 2 * side) / 190));
+    const w = Math.floor((W - 2 * side - (cols - 1) * gap) / cols), c = clearArea();
+    document.documentElement.style.setProperty('--gw', w + 'px');
+    const vis = [...items].sort((a, b) => (b.t || 0) - (a.t || 0)).filter(i => !filter || i.tag === filter);
+    const ends = Array(cols).fill(c.t + 16);
+    vis.forEach(it => {
+      const k = ends.indexOf(Math.min(...ends));
+      it._gx = side + k * (w + gap); it._gy = ends[k];
+      ends[k] += (els.get(it.id)?.offsetHeight || w) + 22;
+    });
+    items.forEach(it => { if (!vis.includes(it)) { it._gx = side; it._gy = c.t + 16; } place(els.get(it.id), it); });
+    stage.style.height = Math.max(innerHeight, Math.max(...ends) + 80) + 'px';
+  }
+
   function refresh() {
     document.body.classList.toggle('has-items', items.length > 0);
     document.body.dataset.filter = filter || '';
@@ -494,11 +573,8 @@
       t.classList.toggle('active', t.dataset.tag === filter);
       t.querySelector('sup').textContent = everything().filter(i => i.kind !== 'folder' && i.tag === t.dataset.tag).length;
     });
-    document.getElementById('sort-created').hidden = !everything().some(i => i.c);
     document.getElementById('clear').classList.toggle('x', !!filter);
     layout();
-    document.getElementById('sort-added').classList.toggle('on', mode === 'grid' && sortBy === 'added');
-    document.getElementById('sort-created').classList.toggle('on', mode === 'grid' && sortBy === 'created');
   }
 
   /* ---------- cards ---------- */
@@ -612,9 +688,21 @@
     });
     x.addEventListener('click', e => { e.stopPropagation(); if (it.kind === 'folder') unfold(it); else removeCard(it); });
 
-    // move the card around
+    // − / + in the phone's bar
+    el._grow = k => {
+      it.w = Math.round(clamp((it.w || CW) * k, 40, 600));
+      if (it.h) it.h = Math.round(clamp(it.h * k, 24, 600));
+      size(); save(it);
+    };
+
+    // move the card around: a mouse drags it at once, a finger holds it for a moment first (a plain swipe slides the canvas)
     el.addEventListener('pointerdown', e => {
       if (mode !== 'free' || e.target.closest('input,button')) return;
+      if (e.pointerType !== 'touch') return grab(e);
+      el._moved = false;
+      holdFor(e, ev => { selectCard(el); grab(ev); });
+    });
+    const grab = e => {
       e.preventDefault();
       el._moved = false;
       // shift / ⌘ / ctrl + click adds the card to the group (or takes it out); it doesn't move
@@ -622,7 +710,7 @@
       // grabbing a card outside the group lets the group go; grabbing one in it moves the whole group
       if (!picked.has(it)) clearPicked();
       const group = picked.size > 1 ? [...picked] : [it];
-      const W = innerWidth, h = CARDH, cx0 = e.clientX, cy0 = e.clientY;
+      const W = canvasW(), h = CARDH, cx0 = e.clientX, cy0 = e.clientY;
       const start = group.map(g => {
         const gel = els.get(g.id);
         g.z = ++zTop; gel.style.zIndex = g.z;
@@ -666,12 +754,20 @@
         if (target) fold(start.map(s => s.g), target);
       };
       el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-    });
+    };
     // touch screens have no hover: a tap on a card shows its tag / remove buttons
     el.addEventListener('click', e => {
       if (e.target.closest('input,button')) return;
       if (el._moved) { el._moved = false; return; }
-      const touch = matchMedia('(hover: none)').matches;
+      const touch = small() || matchMedia('(hover: none)').matches;
+      if (small()) {   // phones: a folder opens at once; two quick taps on anything else bring it up close (again: back to everything)
+        if (it.kind === 'folder') { if (downOnSpread === it) downOnSpread = null; else spreadOut(it); return; }
+        if (visitor()) { if (mode === 'free') closeUp(el); return; }   // nothing to edit: one tap brings it close
+        const twice = e.timeStamp - (el._tap || -1e4) < 350; el._tap = twice ? 0 : e.timeStamp;
+        if (twice && mode === 'free') { selectCard(null); closeUp(el); return; }
+        selectCard(el.classList.contains('sel') ? null : el);
+        return;
+      }
       // a note opens for writing on click (on touch: first tap shows its buttons, the next tap opens it)
       if (it.kind === 'folder' && downOnSpread === it) { downOnSpread = null; return; }   // that click just put them back
       if (it.kind === 'folder' && (!touch || el.classList.contains('sel'))) { el.classList.remove('sel'); spreadOut(it); return; }
@@ -690,9 +786,139 @@
     stage.appendChild(el);
     els.set(it.id, el);
     place(el, it);
-    if (focus && inp) setTimeout(() => inp.focus(), 60);   // title input right under the new image
+    if (focus && inp && !small()) setTimeout(() => inp.focus(), 60);   // title input right under the new image
     return el;
   }
+
+  function selectCard(el) {
+    document.querySelectorAll('.card.sel').forEach(c => { if (c !== el) c.classList.remove('sel'); });
+    if (el) el.classList.add('sel');
+  }
+
+  /* ---------- phones: the bar with the tapped card's buttons ---------- */
+  const bar = document.getElementById('cardbar');
+  let barFor = null;
+  function drawBar(el) {
+    const it = items.find(i => els.get(i.id) === el);
+    bar.textContent = '';
+    if (!it) return;
+    const add = (text, fn, label, big) => {
+      const b = Object.assign(document.createElement('button'), { textContent: text, ariaLabel: label || text, className: big ? 'big' : '' });
+      b.addEventListener('click', () => { fn(b); });
+      bar.append(b); return b;
+    };
+    const press = sel => () => { el.querySelector(sel).click(); if (el.isConnected) drawBar(el); };
+    if (it.kind === 'note') add('edit', () => {
+      const r = el.getBoundingClientRect(); selectCard(null);
+      // write in the upper part of the screen, clear of the keyboard
+      openEditor(it, clamp(r.left + NOTE_IN * zs, 16, Math.max(16, innerWidth - 280)), clamp(r.top + NOTE_IN * zs, clearArea().t + 8, Math.max(clearArea().t + 8, innerHeight * .3)));
+    });
+    else add('title', () => { const t = el.querySelector('.t'); selectCard(null); t.focus(); });
+    add(it.tag === 'do' ? 'create' : 'appreciate', press('.tg'), 'switch create / appreciate');
+    if (el.querySelector('.snd')) add(el.querySelector('.snd').textContent, press('.snd'));
+    if (el.querySelector('.bwb')) add(el.querySelector('.bwb').textContent, press('.bwb'), 'black and white / colour');
+    if (mode === 'free') { add('−', () => el._grow(1 / 1.15), 'smaller', true); add('+', () => el._grow(1.15), 'bigger', true); }
+    add(it.kind === 'folder' ? 'unfold' : 'remove', b => {   // a thumb slips easily: ask once more
+      if (!b.classList.contains('ask')) { b.classList.add('ask'); b.textContent = 'sure?'; return; }
+      selectCard(null); el.querySelector('.x').click();
+    });
+  }
+  bar.addEventListener('click', e => e.stopPropagation());   // using the bar doesn't let the card go
+  new MutationObserver(() => {
+    const el = small() ? document.querySelector('.card.sel') : null;
+    if (el === barFor) return;
+    barFor = el; if (el) drawBar(el);
+    document.body.classList.toggle('has-sel', !!el);
+  }).observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+
+  /* ---------- fingers on the canvas: one slides it, two slide and zoom it, holding a card picks it up ---------- */
+  const fingers = new Map();   // the fingers on the canvas right now: pointer id → where
+  let hold = null, holding = false, swiped = false, swallow = false, vx = 0, vy = 0, vt = 0;
+  const visitor = () => document.documentElement.dataset.role === 'visitor';   // someone who can look but not change anything
+  function holdFor(e, start) {   // calls start once the finger has rested on a card for a moment
+    if (visitor()) return;
+    const id = e.pointerId;
+    clearTimeout(hold);
+    hold = setTimeout(() => {
+      hold = null;
+      const f = fingers.get(id);
+      if (!f || fingers.size !== 1 || swiped) return;
+      holding = swallow = true;
+      if (navigator.vibrate) navigator.vibrate(10);
+      start({ pointerId: id, clientX: f.x, clientY: f.y, button: 0, preventDefault() {}, stopPropagation() {} });
+    }, 280);
+  }
+  addEventListener('pointerdown', e => {
+    if (e.isPrimary) { fingers.clear(); holding = swiped = swallow = false; }
+    if (e.pointerType !== 'touch' || mode !== 'free' || e.target.closest('nav,footer,#tools,#add,#editor,#cardbar,.rs,.card button')) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+    mo.px = mo.py = mo.lz = 0; vx = vy = 0; stage.style.transition = '';   // a touch stops the glide
+    if (fingers.size > 1) { clearTimeout(hold); if (!holding) swiped = swallow = true; }
+  }, true);
+  addEventListener('pointermove', e => {
+    const f = fingers.get(e.pointerId);
+    if (!f) return;
+    const px = f.x, py = f.y;
+    if (holding) { f.x = e.clientX; f.y = e.clientY; return; }   // that finger is carrying a card
+    if (!swiped) {
+      if (Math.hypot(e.clientX - f.x0, e.clientY - f.y0) < 8) return;   // still a tap
+      swiped = swallow = true; clearTimeout(hold);
+      f.x = e.clientX; f.y = e.clientY; vt = e.timeStamp; return;
+    }
+    if (fingers.size === 1) {
+      const dx = e.clientX - px, dy = e.clientY - py, dt = Math.max(1, e.timeStamp - vt); vt = e.timeStamp;
+      ztx += dx; zty += dy;
+      vx = vx * .6 + dx / dt * .4; vy = vy * .6 + dy / dt * .4;
+      f.x = e.clientX; f.y = e.clientY;
+    } else {
+      const other = [...fingers].find(([id]) => id !== e.pointerId)[1];
+      const d0 = Math.hypot(px - other.x, py - other.y), mx0 = (px + other.x) / 2, my0 = (py + other.y) / 2;
+      f.x = e.clientX; f.y = e.clientY;
+      const d1 = Math.hypot(f.x - other.x, f.y - other.y), mx = (f.x + other.x) / 2, my = (f.y + other.y) / 2;
+      ztx += mx - mx0; zty += my - my0;
+      if (d0 > 10 && d1 > 10) { zoomingNow(); zoomAround(clamp(zs * d1 / d0, 0.08, 4) / zs, mx, my); }
+    }
+    applyZoom();
+  }, true);
+  const lift = e => {
+    if (!fingers.delete(e.pointerId)) return;
+    clearTimeout(hold);
+    if (fingers.size) { vx = vy = 0; return; }
+    if (swiped && !holding && e.type === 'pointerup' && e.timeStamp - vt < 60 && Math.hypot(vx, vy) > .1) {
+      mo.rate = 4; mo.px = vx * 1000 / mo.rate; mo.py = vy * 1000 / mo.rate; kick();   // let go mid-swipe: it glides on
+    }
+    holding = false;
+  };
+  addEventListener('pointerup', lift, true); addEventListener('pointercancel', lift, true);
+  // the click a browser may send after a swipe or a hold is not a tap
+  addEventListener('click', e => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  stage.addEventListener('contextmenu', e => { if (fingers.size || small()) e.preventDefault(); });
+  document.addEventListener('gesturestart', e => { if (mode === 'free') e.preventDefault(); });   // iPhone's own page zoom
+
+  // change the view in one go and let the canvas travel there
+  function travel(change) {
+    const from = getComputedStyle(stage).transform;
+    mo.px = mo.py = mo.lz = 0;
+    change();
+    const to = stage.style.transform || 'none';
+    stage.style.transition = 'none'; stage.style.transform = from; stage.offsetWidth;
+    stage.style.transition = 'transform .4s cubic-bezier(.2,.8,.2,1)'; stage.style.transform = to;
+    clearTimeout(travel.t); travel.t = setTimeout(() => { stage.style.transition = ''; }, 420);
+  }
+  function seeAll() { if (mode === 'free') travel(() => { touched = false; fitView(); touched = true; }); else scrollTo({ top: 0, behavior: 'smooth' }); }
+  function closeUp(el) {
+    const c = clearArea(), r = el.getBoundingClientRect();
+    const k = clamp(zs * Math.min((c.r - c.l - 32) / r.width, (c.b - c.t - 24) / r.height), 0.08, 4) / zs;
+    if (k < 1.15) return seeAll();   // it is already up close
+    travel(() => {
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      zoomingNow(); zoomAround(k, cx, cy);
+      ztx += (c.l + c.r) / 2 - cx; zty += (c.t + c.b) / 2 - cy; applyZoom();
+      const q = el.getBoundingClientRect();   // zooming nudges the spacing a little: centre it exactly
+      ztx += (c.l + c.r - q.left - q.right) / 2; zty += (c.t + c.b - q.top - q.bottom) / 2; applyZoom();
+    });
+  }
+  document.querySelector('footer img').addEventListener('click', () => { if (small()) seeAll(); });
 
   /* ---------- black and white ---------- */
   // the b&w button on a picture or video; with a group picked, it turns the whole group grey (or all back to colour)
@@ -839,7 +1065,7 @@
   // A spread-out picture can be moved around freely and stays in the folder; its spot is remembered (it.fx/fy,
   // from the folder's middle). Only let go at the bottom edge of the screen does it leave the folder, landing there.
   let spreadF = null, fans = [], downOnSpread = null;
-  function spreadOut(f) {
+  function spreadOut(f, fitted) {
     if (spreadF) endSpread(true);
     const fel = els.get(f.id); if (!fel) return;
     spreadF = f; fans = [];
@@ -853,6 +1079,7 @@
     // the part of the page that's on screen right now, in the stage's own pixels
     const a = toStage(0, 0), b = toStage(innerWidth, innerHeight), sy = free ? 0 : scrollY;
     const vis = { l: a.x + 12, t: a.y + sy + 12, r: b.x - 12, b: b.y + sy - 12 };
+    if (small()) { const c = clearArea(), z = free ? zs : 1; vis.t += c.t / z; vis.b -= (innerHeight - c.b) / z; }
     // rings (ovals, as pictures are taller than wide) around the pile: as many on each ring as fit, the next one further out
     const hMax = Math.max(box.offsetHeight, ...kids.map(hOf)), GAP = 30, cell = (w + hMax) / 2 + GAP;
     const spots = [];
@@ -868,6 +1095,13 @@
     const L = Math.min(...bx.map(q => q.l)), T = Math.min(...bx.map(q => q.t)), R = Math.max(...bx.map(q => q.r)), B = Math.max(...bx.map(q => q.b));
     const shift = (lo, hi, vlo, vhi) => hi - lo > vhi - vlo ? (vlo + vhi - lo - hi) / 2 : lo < vlo ? vlo - lo : hi > vhi ? vhi - hi : 0;
     const dx = shift(L, R, vis.l, vis.r), dy = shift(T, B, vis.t, vis.b);
+    if (small() && free && !fitted) {   // a phone's screen is narrow: step back until the whole open folder fits
+      const c = clearArea(), k = Math.max(0.08 / zs, Math.min((c.r - c.l - 24) / zs / (R - L), (c.b - c.t - 24) / zs / (B - T)));
+      if (k < 1) {
+        travel(() => { zoomingNow(); zoomAround(k, innerWidth / 2, innerHeight / 2); applyZoom(); });
+        return spreadOut(f, true);
+      }
+    }
     kids.forEach((k, i) => {
       const h = hOf(k);
       const left = Math.round(bx[i].l + dx), top = Math.round(bx[i].t + dy);
@@ -886,7 +1120,10 @@
         fe.classList.remove('gone');
         fe.style.left = left + 'px'; fe.style.top = top + 'px';
       }));
-      if (free) fe.addEventListener('pointerdown', e => dragFan(e, fan, f, cx, cy));
+      if (free) fe.addEventListener('pointerdown', e => {
+        if (e.pointerType !== 'touch') return dragFan(e, fan, f, cx, cy);
+        holdFor(e, ev => dragFan(ev, fan, f, cx, cy));
+      });
     });
   }
   function endSpread(now) {
@@ -937,7 +1174,7 @@
         return;
       }
       // dropped at the bottom edge: out of the folder, a card of its own right where it was let go
-      const W = innerWidth;
+      const W = canvasW();
       fans = fans.filter(x => x !== fan); fe.remove(); if (fan.url) URL.revokeObjectURL(fan.url);
       takeOut(k, false, {
         x: pos((unspreadX(left) - PAD) / Math.max(1, W - 2 * PAD - CW)),
@@ -1050,7 +1287,7 @@
       const it = { id: crypto.randomUUID(), kind: 'note', text, tag: filter || 'do', t: Date.now(), title: '', name: '', rot: 0, z: ++zTop, ...spot(items) };
       if (mode === 'free') {   // the box forms around the words, where they were written
         const p = toStage(editPt.x, editPt.y);
-        it.x = pos((unspreadX(p.x - NOTE_IN) - PAD) / Math.max(1, innerWidth - 2 * PAD - CW));
+        it.x = pos((unspreadX(p.x - NOTE_IN) - PAD) / Math.max(1, canvasW() - 2 * PAD - CW));
         it.y = pos((unspreadY(p.y - NOTE_IN) - TOP) / span(CARDH));
       }
       items.push(it); save(it); makeCard(it); refresh();
@@ -1063,15 +1300,22 @@
     if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); closeEditor(); }
   });
   // clicking outside the box closes it; that same click doesn't start a new note
-  let skipClick = false;
+  let skipClick = false, tapCloses = false;
   document.addEventListener('pointerdown', e => {
-    skipClick = isOpen() || !!document.querySelector('.card.sel') || (picked.size > 0 && !e.target.closest('.card'));
+    skipClick = isOpen() || (small() && !!document.activeElement?.matches('.card .t')) || !!document.querySelector('.card.sel') || (picked.size > 0 && !e.target.closest('.card'));
     downOnSpread = null;
-    if (spreadF && !e.target.closest('.fan')) {   // a click anywhere but on a spread-out picture puts them back in the pile
+    tapCloses = e.pointerType === 'touch' && !!spreadF && !e.target.closest('.fan');   // fingers: only a tap closes it, not a swipe or pinch
+    if (tapCloses) skipClick = true;
+    else if (spreadF && !e.target.closest('.fan')) {   // a click anywhere but on a spread-out picture puts them back in the pile
       if (e.target.closest('.card') === els.get(spreadF.id)) downOnSpread = spreadF;
       skipClick = true; endSpread();
     }
     if (isOpen() && !editor.contains(e.target)) closeEditor();
+  }, true);
+  document.addEventListener('click', e => {
+    if (!tapCloses) return;
+    tapCloses = false; endSpread();
+    if (!e.target.closest('nav,footer,#tools,#add')) e.stopPropagation();
   }, true);
   document.addEventListener('click', e => {
     if (marqueeJustEnded) return;
@@ -1096,46 +1340,15 @@
     } catch { return f; }
   }
 
-  // date the picture was taken: EXIF (JPEG) first, else the file's own date
-  async function exifDate(f) {
-    try {
-      if (!/jpe?g/i.test(f.type)) return null;
-      const v = new DataView(await f.slice(0, 131072).arrayBuffer());
-      if (v.getUint16(0) !== 0xFFD8) return null;
-      for (let o = 2; o < v.byteLength - 4;) {
-        const m = v.getUint16(o), len = v.getUint16(o + 2);
-        if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) {
-          const t = o + 10, le = v.getUint16(t) === 0x4949;
-          const u16 = q => v.getUint16(q, le), u32 = q => v.getUint32(q, le);
-          const find = (q, want) => { const n = u16(q); for (let i = 0; i < n; i++) { const e = q + 2 + i * 12; if (u16(e) === want) return e; } return null; };
-          const ifd0 = t + u32(t + 4);
-          let tag = null;
-          const ex = find(ifd0, 0x8769);
-          if (ex) { const sub = t + u32(ex + 8); tag = find(sub, 0x9003) || find(sub, 0x9004); }
-          if (!tag) tag = find(ifd0, 0x0132);
-          if (!tag) return null;
-          let str = ''; const at = t + u32(tag + 8);
-          for (let i = 0; i < 19; i++) str += String.fromCharCode(v.getUint8(at + i));
-          const d = str.match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);
-          return d ? new Date(+d[1], d[2] - 1, +d[3], +d[4], +d[5], +d[6]).getTime() : null;
-        }
-        if (m === 0xFFDA) break;
-        o += 2 + len;
-      }
-    } catch {}
-    return null;
-  }
-
   async function addFiles(files, tag, pt) {
     const imgs = [...files].filter(f => /^(image|video)\//.test(f.type));
     for (let i = 0; i < imgs.length; i++) {
       const vid = imgs[i].type.startsWith('video/');
-      const created = (!vid && await exifDate(imgs[i])) || imgs[i].lastModified || null;
       const blob = vid ? imgs[i] : await shrink(imgs[i]);   // videos are kept as they are
-      const it = { id: crypto.randomUUID(), ...(vid ? { kind: 'video' } : {}), tag, t: Date.now() + i, c: created, title: '', name: imgs[i].name.replace(/\.[^.]+$/, ''), blob, rot: 0, z: ++zTop, ...spot(items) };
+      const it = { id: crypto.randomUUID(), ...(vid ? { kind: 'video' } : {}), tag, t: Date.now() + i, title: '', name: imgs[i].name.replace(/\.[^.]+$/, ''), blob, rot: 0, z: ++zTop, ...spot(items) };
       if (pt && i === 0) {
         const p = toStage(pt.x, pt.y);
-        it.x = pos((unspreadX(p.x - CW / 2) - PAD) / Math.max(1, innerWidth - 2 * PAD - CW));
+        it.x = pos((unspreadX(p.x - CW / 2) - PAD) / Math.max(1, canvasW() - 2 * PAD - CW));
         it.y = pos((unspreadY(p.y - 60) - TOP) / span(EST_H));
       }
       items.push(it); save(it);
@@ -1196,58 +1409,7 @@
     show();
   }
 
-  /* ---------- shuffle + resize ---------- */
-  function shuffleAll(animate) {
-    const placed = [];
-    items.forEach(it => {
-      Object.assign(it, spot(placed)); placed.push(it);
-      const el = els.get(it.id);
-      if (animate) el.style.transition = 'left .6s cubic-bezier(.2,.9,.3,1), top .6s cubic-bezier(.2,.9,.3,1), transform .35s';
-      place(el, it); save(it);
-      if (animate) setTimeout(() => el.style.transition = '', 700);
-    });
-  }
-  // the arrangement is only ever scattered on purpose: shuffle asks for a second click, and the last
-  // arrangement is kept (also across a reload, for 30 minutes) so "undo shuffle" or ⌘Z puts everything back
-  pref('autoshuffle', '0');   // the old "shuffle on every reload" switch is gone; make sure it's off
-  const shufBtn = document.getElementById('shuffle'), unshufBtn = document.getElementById('unshuffle');
-  const UNDO_FOR = 30 * 60 * 1000;
-  let shufAsk = 0;
-  const getUndo = () => { try { const u = JSON.parse(pref('undo-shuffle') || 'null'); return u && Date.now() - u.at < UNDO_FOR ? u : null; } catch { return null; } };
-  const showUndo = () => { unshufBtn.hidden = !getUndo(); };
-  shufBtn.addEventListener('click', () => {
-    if (!shufAsk) {
-      shufBtn.textContent = 'shuffle all?'; shufBtn.classList.add('ask');
-      shufAsk = setTimeout(() => { shufAsk = 0; shufBtn.textContent = 'shuffle'; shufBtn.classList.remove('ask'); }, 3000);
-      return;
-    }
-    clearTimeout(shufAsk); shufAsk = 0; shufBtn.textContent = 'shuffle'; shufBtn.classList.remove('ask');
-    pref('undo-shuffle', JSON.stringify({ at: Date.now(), pos: Object.fromEntries(items.map(it => [it.id, [it.x, it.y, it.z]])) }));
-    shuffleAll(true);
-    showUndo();
-  });
-  function undoShuffle() {
-    const u = getUndo();
-    if (!u) return false;
-    items.forEach(it => {
-      const p = u.pos[it.id], el = els.get(it.id);
-      if (!p || !el) return;
-      [it.x, it.y] = p; if (p[2]) { it.z = p[2]; el.style.zIndex = it.z; }
-      el.style.transition = 'left .6s cubic-bezier(.2,.9,.3,1), top .6s cubic-bezier(.2,.9,.3,1), transform .35s';
-      place(el, it); save(it);
-      setTimeout(() => el.style.transition = '', 700);
-    });
-    pref('undo-shuffle', '');
-    showUndo();
-    return true;
-  }
-  unshufBtn.addEventListener('click', undoShuffle);
-  addEventListener('keydown', e => {
-    if (mode !== 'free' || e.key.toLowerCase() !== 'z' || !(e.metaKey || e.ctrlKey) || e.shiftKey) return;
-    if (e.target.closest?.('input,textarea,[contenteditable]') || isOpen()) return;
-    if (undoShuffle()) e.preventDefault();
-  });
-  showUndo();
+  /* ---------- resize + buttons ---------- */
   addEventListener('resize', () => { layout(); if (frost.parentNode) placeFrost(); });
   document.getElementById('clear').addEventListener('click', () => { filter = null; refresh(); });
   const fileIn = document.getElementById('file');
@@ -1257,7 +1419,7 @@
   const modeBtn = document.getElementById('freedom');
   function setMode(m) {
     endSpread(true);
-    mode = m; pref('mode', m); pref('sort', sortBy);
+    mode = m; pref('mode', m);
     clearPicked();
     resetZoom();
     document.documentElement.dataset.mode = mode;
@@ -1265,14 +1427,10 @@
     modeBtn.title = mode === 'free' ? 'line the pictures up in a grid' : 'scatter the pictures and move them around';
     scrollTo(0, 0);
     refresh();
+    if (small() && m === 'free') { touched = false; fitView(); }
   }
   modeBtn.textContent = mode === 'free' ? 'organize' : 'freedom';
   modeBtn.addEventListener('click', () => setMode(mode === 'free' ? 'grid' : 'free'));
-  // sorting arranges the grid, so choosing an order lines everything up
-  [['sort-added', 'added'], ['sort-created', 'created']].forEach(([id, by]) => {
-    document.getElementById(id).addEventListener('click', () => { sortBy = by; setMode('grid'); });
-  });
-
   /* ---------- starter pictures ---------- */
   const SEED = [
     ['terrain','do'],['blue-wall','see'],['video-call','see'],['brukxt-posters','do'],
@@ -1357,17 +1515,18 @@
     document.body.classList.add('zooming');   // cards jump straight to their spots while measuring (no sliding)
     resetZoom();
     items.forEach(it => { const el = els.get(it.id); if (el) place(el, it); });
-    const W = innerWidth, H = innerHeight, m = Math.max(FIT_MIN, Math.min(W, H) * FIT_MARGIN);
+    const W = innerWidth, H = innerHeight, c = clearArea(), m = small() ? 16 : Math.max(FIT_MIN, Math.min(W, H) * FIT_MARGIN);
+    const cx = (c.l + c.r) / 2, cy = (c.t + c.b) / 2;   // phones: between the menu and the tools; else the whole window
     // zooming nudges the spacing and the lens a little, so measure, correct, and measure again until it holds
     for (let k = 0; k < 8; k++) {
       lensNow();
       const b = seenBox(); if (!b) break;
-      const want = Math.min((W - 2 * m) / (b.x1 - b.x0), (H - 2 * m) / (b.y1 - b.y0));
+      const want = Math.min((c.r - c.l - 2 * m) / (b.x1 - b.x0), (c.b - c.t - 2 * m) / (b.y1 - b.y0));
       const f = clamp(zs * want, 0.08, 2) / zs;
-      const dx = W / 2 - (b.x0 + b.x1) / 2, dy = H / 2 - (b.y0 + b.y1) / 2;
+      const dx = cx - (b.x0 + b.x1) / 2, dy = cy - (b.y0 + b.y1) / 2;
       if (Math.abs(f - 1) < .002 && Math.abs(dx) < .5 && Math.abs(dy) < .5) break;
       ztx += dx; zty += dy;                       // centre the cloud,
-      if (f !== 1) zoomAround(f, W / 2, H / 2);   // then grow or shrink it around the middle
+      if (f !== 1) zoomAround(f, cx, cy);   // then grow or shrink it around the middle
       applyZoom();
     }
     lensNow();
@@ -1385,6 +1544,10 @@
     stage.addEventListener('load', fitSoon, true);             // a picture arrived
     stage.addEventListener('loadedmetadata', fitSoon, true);   // a video knows its shape
     addEventListener('resize', fitSoon);
+    // phone turned sideways: show everything again (a keyboard opening can look like a turn; that one doesn't count)
+    matchMedia('(orientation: portrait)').addEventListener('change', () => {
+      if (small() && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) setTimeout(() => { touched = false; fitSoon(); }, 60);
+    });
   }
 
   /* ---------- load ---------- */
