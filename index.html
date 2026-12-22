@@ -163,6 +163,26 @@
   html[data-mode="free"] #frost{position:absolute}
   body.spreading #frost{opacity:1;visibility:visible;transition:opacity .35s ease,visibility 0s}
   body.spreading .card.spread{z-index:99975 !important}
+  /* ---------- visitors: the page is only to look at ---------- */
+  html[data-role="visitor"]{cursor:default}
+  html[data-role="visitor"][data-mode="free"] .card{cursor:default}
+  html[data-role="visitor"] .card.is-folder{cursor:pointer}
+  html[data-role="visitor"] .card .t{pointer-events:none}
+  html[data-role="visitor"] :is(.card .x,.card .tg,.card .rs,.card .bwb,#add,#export,#shuffle-wrap){display:none !important}
+  html[data-role="visitor"] :is(#publish,#logout,#peek),html[data-role="draft"] :is(#publish,#logout,#peek),html[data-role="owner"] #login{display:none}
+  #account{border:0;padding:26px;width:min(340px,calc(100vw - 32px));background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+  #account::backdrop{background:rgba(0,0,0,.35)}
+  #account label{display:block;margin-top:14px;color:var(--muted);font-size:11px}
+  #account input{display:block;width:100%;padding:6px 0;border:0;border-bottom:1px solid var(--muted);border-radius:0;outline:0;background:none;color:var(--ink);font:inherit;font-size:16px}
+  #account input:focus{border-bottom-color:var(--ink)}
+  #account p{margin:14px 0 0}
+  #account a{color:inherit}
+  #account .err{min-height:1.45em}
+  #account .row{display:flex;gap:18px;margin-top:10px}
+  #account button{border:0;background:none;padding:4px 0;color:var(--ink);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:4px}
+  #account button[type=button]{color:var(--muted)}
+  #say{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:100002;max-width:calc(100vw - 32px);padding:8px 14px;background:var(--ink);color:var(--bg);font-size:12px;text-align:center;pointer-events:none;opacity:0;transition:opacity .25s}
+  #say.on{opacity:1}
   @media (max-width:900px), (hover:none){
     #add{display:grid}
     nav{grid-template-columns:1fr;justify-items:center;row-gap:8px}
@@ -178,7 +198,13 @@
     .card .snd{padding:8px 10px;font-size:11px;bottom:28px}
   }
 </style>
-<script>try { if (localStorage.getItem('pref-bg') === 'black') document.documentElement.dataset.bg = 'black'; } catch {}   // before first paint, so no grey flash</script>
+<script>try { if (localStorage.getItem('pref-bg') === 'black') document.documentElement.dataset.bg = 'black'; } catch {}   // before first paint, so no grey flash
+// who is looking: "owner" (logged in, can edit and publish) or "visitor" (sees the published page, can't change anything).
+// ?visitor in the address shows the owner what visitors see. ("draft" is set later, see "load".)
+{
+  let key = null; try { key = localStorage.getItem('pref-key'); } catch {}
+  document.documentElement.dataset.role = key && !new URLSearchParams(location.search).has('visitor') ? 'owner' : 'visitor';
+}</script>
 </head>
 <body>
 
@@ -201,7 +227,22 @@
 <div id="marquee"></div>
 <div id="veil"></div>
 <div id="editor"><textarea spellcheck="true" placeholder=""></textarea><button class="ex" title="bigger / smaller" aria-label="bigger or smaller"><svg viewBox="0 0 18 18" fill="none" stroke="#3d3b3b" stroke-width="1.4"><path d="M1 5V1h4M13 1h4v4M17 13v4h-4M5 17H1v-4"/></svg></button></div>
+<div id="say" role="status"></div>
+<dialog id="account">
+  <form method="dialog">
+    <div>log in to edit this page</div>
+    <label>account<input name="username" autocomplete="username" value="designkiller2040" readonly></label>
+    <label>key<input name="password" type="password" autocomplete="current-password" required></label>
+    <p>No key yet? <a id="getkey" target="_blank" rel="noopener">Make one on GitHub</a>: under “Repository access” choose “Only select repositories”, pick <b>vilnappreciation</b>, press “Generate token” and paste it here.</p>
+    <p class="err" role="alert"></p>
+    <div class="row"><button type="submit">log in</button><button type="button">cancel</button></div>
+  </form>
+</dialog>
 <div id="tools">
+  <button id="publish" title="put this page, as it is now, on the link everyone sees">publish</button>
+  <button id="peek" title="open the page the way other people see it">visitor view</button>
+  <button id="login" title="for the owner of this page">log in</button>
+  <button id="logout" title="stop editing in this browser">log out</button>
   <button id="sort-added" title="newest added first">date added</button>
   <button id="sort-created" title="by the date in the picture's metadata" hidden>date created</button>
   <button id="export" title="save all pictures and notes on this page as a file">export</button>
@@ -401,8 +442,10 @@
       t.onerror = () => rej(t.error);
     });
   };
-  const save = it => tx('readwrite', s => s.put(it)).catch(() => {});
-  const remove = id => tx('readwrite', s => s.delete(id)).catch(() => {});
+  // visitors never write anything, not even in their own browser
+  const root = document.documentElement, visitor = () => root.dataset.role === 'visitor';
+  const save = it => visitor() ? Promise.resolve() : (changedSoon(), tx('readwrite', s => s.put(it)).catch(() => {}));
+  const remove = id => visitor() ? Promise.resolve() : (changedSoon(), tx('readwrite', s => s.delete(id)).catch(() => {}));
 
   /* ---------- helpers ---------- */
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -612,9 +655,11 @@
     });
     x.addEventListener('click', e => { e.stopPropagation(); if (it.kind === 'folder') unfold(it); else removeCard(it); });
 
+    if (inp && visitor()) { inp.readOnly = true; inp.tabIndex = -1; }
+
     // move the card around
     el.addEventListener('pointerdown', e => {
-      if (mode !== 'free' || e.target.closest('input,button')) return;
+      if (visitor() || mode !== 'free' || e.target.closest('input,button')) return;
       e.preventDefault();
       el._moved = false;
       // shift / ⌘ / ctrl + click adds the card to the group (or takes it out); it doesn't move
@@ -671,6 +716,11 @@
     el.addEventListener('click', e => {
       if (e.target.closest('input,button')) return;
       if (el._moved) { el._moved = false; return; }
+      if (visitor()) {   // looking only: a folder opens and closes, nothing else reacts
+        if (it.kind !== 'folder' || panned) return;
+        if (downOnSpread === it) downOnSpread = null; else spreadOut(it);
+        return;
+      }
       const touch = matchMedia('(hover: none)').matches;
       // a note opens for writing on click (on touch: first tap shows its buttons, the next tap opens it)
       if (it.kind === 'folder' && downOnSpread === it) { downOnSpread = null; return; }   // that click just put them back
@@ -886,7 +936,7 @@
         fe.classList.remove('gone');
         fe.style.left = left + 'px'; fe.style.top = top + 'px';
       }));
-      if (free) fe.addEventListener('pointerdown', e => dragFan(e, fan, f, cx, cy));
+      if (free && !visitor()) fe.addEventListener('pointerdown', e => dragFan(e, fan, f, cx, cy));
     });
   }
   function endSpread(now) {
@@ -961,8 +1011,22 @@
   // (on phones a finger on empty space keeps doing what it did; two fingers still slide the view)
   const marquee = document.getElementById('marquee');
   let marqueeJustEnded = false;
+  // a visitor has nothing to select, so dragging with the mouse slides the view instead
+  let panned = false;
   addEventListener('pointerdown', e => {
-    if (mode !== 'free' || e.button !== 0 || e.pointerType === 'touch') return;
+    panned = false;
+    if (!visitor() || mode !== 'free' || e.button !== 0 || e.pointerType === 'touch' || e.target.closest('button,a,dialog')) return;
+    e.preventDefault();
+    let x = e.clientX, y = e.clientY;
+    const move = ev => {
+      if (!panned && Math.abs(ev.clientX - x) + Math.abs(ev.clientY - y) < 5) return;
+      panned = true; ztx += ev.clientX - x; zty += ev.clientY - y; x = ev.clientX; y = ev.clientY; applyZoom();
+    };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
+  addEventListener('pointerdown', e => {
+    if (visitor() || mode !== 'free' || e.button !== 0 || e.pointerType === 'touch') return;
     if (![document.documentElement, document.body, stage].includes(e.target) || isOpen()) return;
     const x0 = e.clientX, y0 = e.clientY, add = e.shiftKey || e.metaKey || e.ctrlKey;
     const before = new Set(picked);
@@ -1023,6 +1087,7 @@
   const NOTE_IN = 8, LINE = 18 * 1.3;   // note box: 1px border + 7px padding; one written line is 23.4px tall
   const isOpen = () => editor.classList.contains('open');
   function openEditor(it, x, y) {
+    if (visitor()) return;
     editing = it; editPt = { x, y };
     ta.value = it ? it.text || '' : '';
     editor.classList.add('open');
@@ -1127,6 +1192,7 @@
   }
 
   async function addFiles(files, tag, pt) {
+    if (visitor()) return;
     const imgs = [...files].filter(f => /^(image|video)\//.test(f.type));
     for (let i = 0; i < imgs.length; i++) {
       const vid = imgs[i].type.startsWith('video/');
@@ -1163,7 +1229,7 @@
 
   /* ---------- drag & drop anywhere ---------- */
   const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
-  addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); document.body.classList.add('filedrag'); } });
+  addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); if (!visitor()) document.body.classList.add('filedrag'); } });
   addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('filedrag'); });
   addEventListener('drop', e => {
     if (!hasFiles(e)) return;
@@ -1177,7 +1243,7 @@
 
   /* ---------- background: grey or black, remembered ---------- */
   {
-    const b = document.getElementById('bg-black'), root = document.documentElement;
+    const b = document.getElementById('bg-black');
     const show = () => b.classList.toggle('on', root.dataset.bg === 'black');
     b.addEventListener('click', () => {
       if (root.dataset.bg === 'black') { delete root.dataset.bg; pref('bg', 'grey'); }
@@ -1227,6 +1293,7 @@
     showUndo();
   });
   function undoShuffle() {
+    if (visitor()) return false;
     const u = getUndo();
     if (!u) return false;
     items.forEach(it => {
@@ -1286,18 +1353,18 @@
     const W = window.WORKS;
     if (!W || !Array.isArray(W.items)) return false;
     try { localStorage.setItem('seeded-v1', '1'); } catch {}
-    if (pref('works') === String(W.v)) return true;
-    // works.js is the selection: published pictures that aren't in it go away, and a picture kept only
-    // in this browser that has since been published (same file name) is swapped for the published one
-    const ids = new Set(W.items.map(w => w.id)), names = new Set(W.items.map(w => w.name));
-    const gone = new Set(everything().filter(i => ((i.src || i.kind === 'folder') && !ids.has(i.id) && !(i.kind === 'folder' && !i.pub)) || (i.blob && names.has(i.name))));
+    if (W.v <= Number(pref('works') || 0)) return true;   // already merged (or just published from here and not live yet)
+    // works.js is the selection: published things that aren't in it go away, and a picture kept only in this browser
+    // that was published by hand (import-works.py names, not our own long ids) is swapped for the published one
+    const ids = new Set(W.items.map(w => w.id)), names = new Set(W.items.filter(w => !/^[0-9a-f]{8}-/.test(w.id)).map(w => w.name));
+    const gone = new Set(everything().filter(i => !ids.has(i.id) && (i.src || i.file || i.pub || (i.blob && names.has(i.name)))));
     gone.forEach(i => remove(i.id));
     items = everything().filter(i => !gone.has(i)); inside.clear();
     W.items.forEach(w => {
       let it = items.find(i => i.id === w.id);
-      if (it) { if (it.src) { delete it.in; delete it.bw; } Object.assign(it, w); }   // published cards sit where works.js says (place, folder, black and white)
+      if (it) { KEEP.forEach(k => { if (k !== 'poster' && k !== 'ar') delete it[k]; }); Object.assign(it, { title: '' }, w); }   // published cards are exactly what works.js says
       else { it = { rot: 0, title: '', ...w }; items.push(it); }
-      if (it.kind === 'folder') it.pub = 1;
+      it.pub = 1;
       zTop = Math.max(zTop, it.z || 1);
       save(it);
     });
@@ -1324,6 +1391,130 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
   document.getElementById('export').addEventListener('click', exportWorks);
+
+  /* ---------- the owner's account ----------
+     The site has no server of its own: the page everyone sees is works.js + images/ in the GitHub repository.
+     So the account is a GitHub key that may write to that one repository. It stays in this browser only and is sent
+     only to api.github.com. Without it anyone could at most change what they see on their own screen, never the page. */
+  const REPO = 'designkiller2040/vilnappreciation', BRANCH = 'main';
+  const KEEP = ['id', 'kind', 'tag', 'name', 'title', 'text', 'src', 'x', 'y', 'z', 't', 'c', 'ar', 'w', 'h', 'in', 'bw', 'poster', 'fx', 'fy'];   // same list as import-works.py
+  const MAX_FILE = 35e6;   // bigger files don't get through GitHub's API
+  const $ = id => document.getElementById(id);
+  let sayT = 0;
+  function say(text, ms = 5000) { $('say').textContent = text; $('say').classList.add('on'); clearTimeout(sayT); sayT = setTimeout(() => $('say').classList.remove('on'), ms); }
+  async function gh(key, path, body, method = body ? 'POST' : 'GET', raw) {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/${path}`, {
+      method, cache: 'no-store', body: body && JSON.stringify(body),
+      headers: { Authorization: 'Bearer ' + key, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' }
+    });
+    if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => ({}))).message || 'error ' + r.status), { status: r.status });
+    return raw ? r.text() : r.json();
+  }
+  const badKey = e => [401, 403, 404].includes(e.status);
+
+  const box = $('account'), form = box.querySelector('form'), err = box.querySelector('.err');
+  $('getkey').href = 'https://github.com/settings/personal-access-tokens/new?name=my+page&description=Lets+me+edit+my+page&target_name=designkiller2040&expires_in=366&contents=write';
+  function askLogin(why = '') { err.textContent = why; if (!box.open) box.showModal(); form.password.focus(); }
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const key = form.password.value.trim(), go = form.querySelector('[type=submit]');
+    if (!key || go.disabled) return;
+    go.disabled = true; err.textContent = 'checking…';
+    try {
+      await gh(key, 'git/blobs', { content: 'login', encoding: 'utf-8' });   // only a key that may write here gets through; it changes nothing
+      localStorage.setItem('pref-key', key);
+      try { await navigator.storage?.persist?.(); } catch {}   // ask the browser not to clear pictures that aren't published yet
+      location.href = location.pathname;
+    } catch (x) {
+      err.textContent = x.name === 'QuotaExceededError' || x.name === 'SecurityError' ? 'This browser does not allow saving the login. Try a normal, not private, window.'
+        : badKey(x) ? 'This key can’t change the page. Check that vilnappreciation was selected when you made it.' : 'Couldn’t reach GitHub. Try again.';
+      go.disabled = false;
+    }
+  });
+  form.querySelector('[type=button]').addEventListener('click', () => box.close());
+  const peeking = new URLSearchParams(location.search).has('visitor') && !!pref('key');
+  if (peeking) $('login').textContent = 'back to editing';
+  $('login').addEventListener('click', () => { if (peeking) location.href = location.pathname; else askLogin(); });
+  $('peek').addEventListener('click', () => open(location.pathname + '?visitor', '_blank'));
+  $('logout').addEventListener('click', () => {
+    if (publishing) return say('Still publishing, one moment.');
+    if (isOpen()) closeEditor();
+    try { localStorage.removeItem('pref-key'); } catch {}
+    pref('out', '1'); location.href = location.pathname;
+  });
+
+  /* ---------- publish: what is on this canvas becomes the page on the link ---------- */
+  const published = it => {   // the public part of a card, always in the same order
+    const o = {}, src = it.src || it.file;
+    KEEP.forEach(k => { const v = k === 'src' ? src : it[k]; if (v != null && v !== '') o[k] = v; });
+    return o;
+  };
+  function print(list) {   // a short fingerprint, to tell whether anything changed since the last publish
+    const str = JSON.stringify(list.map(i => ({ ...published(i), ar: 0, poster: 0 })).sort((a, b) => a.id < b.id ? -1 : 1));
+    let a = 5381, b = 52711;
+    for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); a = Math.imul(a, 33) ^ c; b = Math.imul(b, 31) + c | 0; }
+    return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+  }
+  let publishing = false, changedT = 0;
+  function changedSoon() { if (root.dataset.role === 'owner') { clearTimeout(changedT); changedT = setTimeout(showChanged, 300); } }
+  function showChanged() {
+    if (publishing || root.dataset.role !== 'owner') return;
+    const W = window.WORKS, live = W && W.v >= Number(pref('works') || 0) ? print(W.items) : pref('print');
+    const on = print(everything()) !== live;
+    $('publish').classList.toggle('on', on); $('publish').textContent = on ? 'publish' : 'published';
+  }
+  const base64 = b => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.slice(f.result.indexOf(',') + 1)); f.onerror = () => no(f.error); f.readAsDataURL(b); });
+  const EXT = { jpeg: 'jpg', 'svg+xml': 'svg', quicktime: 'mov', 'x-matroska': 'mkv', 'x-m4v': 'm4v' };
+  async function publish() {
+    if (publishing) return;
+    if (isOpen()) closeEditor();
+    const key = pref('key'), btn = $('publish');
+    publishing = true; btn.classList.add('on'); btn.textContent = 'publishing…';
+    try {
+      const head = async () => {
+        const sha = (await gh(key, 'git/ref/heads/' + BRANCH)).object.sha;
+        const v = Number((/"v":\s*(\d+)/.exec(await gh(key, 'contents/works.js?ref=' + sha, null, 'GET', true)) || [])[1] || 0);
+        if (v > Number(pref('works') || 0)) throw Object.assign(new Error('newer'), { newer: true });   // don't write over what another device published
+        return { sha, v };
+      };
+      await head();
+      // pictures and videos that only live in this browser go up first
+      const all = everything(), files = new Map(), big = [];
+      const fresh = all.filter(i => i.blob && !i.src && !i.file);
+      for (const [n, it] of fresh.entries()) {
+        if (it.blob.size > MAX_FILE) { big.push(it); continue; }
+        btn.textContent = `publishing ${n + 1}/${fresh.length}…`;
+        const kind = ((it.blob.type || guessType(it)).split('/')[1] || 'jpeg').split(';')[0];
+        const slug = (it.name || 'picture').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'picture';
+        const sha = (await gh(key, 'git/blobs', { content: await base64(it.blob), encoding: 'base64' })).sha;
+        files.set(it, { path: `images/${slug}-${it.id.slice(0, 8)}.${EXT[kind] || kind}`, sha });
+      }
+      btn.textContent = 'publishing…';
+      const list = everything().filter(i => !i.blob || i.src || i.file || files.has(i));   // anything added meanwhile waits for the next publish
+      const out = list.map(i => published(files.has(i) ? { ...i, file: files.get(i).path } : i));
+      let v = 0;
+      for (let k = 0; ; k++) {
+        const h = await head();
+        v = Math.max(Math.floor(Date.now() / 1000), h.v + 1);
+        const text = '// pictures and notes shown on every copy of the site (published from the page itself)\nwindow.WORKS = ' + JSON.stringify({ v, items: out }, null, 1) + ';\n';
+        const tree = await gh(key, 'git/trees', { base_tree: h.sha, tree: [
+          { path: 'works.js', mode: '100644', type: 'blob', content: text },
+          ...[...files.values()].map(f => ({ path: f.path, mode: '100644', type: 'blob', sha: f.sha }))] });
+        const c = await gh(key, 'git/commits', { message: 'Publish the page', tree: tree.sha, parents: [h.sha] });
+        try { await gh(key, 'git/refs/heads/' + BRANCH, { sha: c.sha, force: false }, 'PATCH'); break; }
+        catch (x) { if (k > 2 || ![409, 422].includes(x.status)) throw x; }   // the site's code changed at the same moment: once more on top of it
+      }
+      pref('works', v); pref('print', print(out));
+      files.forEach((f, it) => { it.file = f.path; });
+      list.forEach(it => { it.pub = 1; if (everything().includes(it)) save(it); });
+      say('Published. The link shows it in about a minute.' + (big.length ? ` Left out, too big (35 MB is the most): ${big.map(i => i.title || i.name || 'video').join(', ')}.` : ''), big.length ? 12000 : 5000);
+    } catch (x) {
+      if (x.newer) say('A newer version was published from another device. Reload in a minute, then publish again.', 9000);
+      else if (badKey(x)) askLogin('Your key has expired or can’t change the page. Paste a new one; nothing here is lost.');
+      else say('Not published: ' + (x.status ? x.message : 'couldn’t reach GitHub') + '. Try again.', 9000);
+    } finally { publishing = false; showChanged(); }
+  }
+  $('publish').addEventListener('click', publish);
 
   function seed() {
     try { if (localStorage.getItem('seeded-v1')) return; localStorage.setItem('seeded-v1', '1'); } catch { return; }
@@ -1388,7 +1579,22 @@
   }
 
   /* ---------- load ---------- */
+  // what a visitor sees: exactly the published page, nothing from this browser
+  function showPublished() {
+    items = ((window.WORKS && window.WORKS.items) || []).map(w => ({ rot: 0, title: '', ...w }));
+    sortInside();
+    items.forEach(it => { zTop = Math.max(zTop, it.z || 1); makeCard(it); });
+    refresh();
+  }
+  // Before there were accounts, things were added without logging in. A browser that still holds such things keeps
+  // showing and editing them ("draft") until its first log in, so nothing seems lost; it can't publish.
+  function ownThings(all) {
+    const W = (window.WORKS && window.WORKS.items) || [], ids = new Set(W.map(w => w.id)), names = new Set(W.map(w => w.name));
+    return all.some(i => !i.pub && !ids.has(i.id) && (i.kind === 'note' || i.kind === 'folder' || (i.blob && !names.has(i.name))));
+  }
   dbp.then(() => tx('readonly', s => s.getAll())).then(all => {
+    if (visitor() && !pref('key') && pref('out') !== '1' && !new URLSearchParams(location.search).has('visitor') && ownThings(all || [])) root.dataset.role = 'draft';
+    if (visitor()) return showPublished();
     items = all || [];
     if (!pref('ymap2')) {   // positions used to skip the menu band; convert them to the plain mapping once
       items.forEach(it => { it.y = clamp((yToTop(it.y, CARDH) - TOP) / span(CARDH)); save(it); });
@@ -1397,8 +1603,8 @@
     sortInside();
     items.forEach(it => { zTop = Math.max(zTop, it.z || 1); makeCard(it); });
     if (!mergeWorks()) seed();
-    refresh();
-  }).catch(() => { if (!mergeWorks()) seed(); refresh(); }).then(() => requestAnimationFrame(fitOnLoad)).finally(() => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('booting'))));
+    refresh(); showChanged();
+  }).catch(() => { if (visitor()) return showPublished(); if (!mergeWorks()) seed(); refresh(); }).then(() => requestAnimationFrame(fitOnLoad)).finally(() => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('booting'))));
 })();
 </script>
 </body>
